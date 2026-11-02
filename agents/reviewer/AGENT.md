@@ -50,17 +50,25 @@ Read specs and ADRs only where the change touches them.
 2. **Run each profile.** Run them all in this session. Tag each finding with
    its profile, or with `reviewer` if it comes from steps 3 to 6.
 3. **Check the verification.** Compare the commands in the PR description with
-   the checks the project's `AGENTS.md` requires. A required check that is
-   missing, skipped or replaced by a narrower one is a finding. Rerun at least
-   one check yourself: the narrowest that exercises the change. Rerun more
-   where the risk is higher. A command passed only if you saw it finish with
-   exit status 0. No output, or a wrapper that returned early, is not a pass.
-   If the sandbox stops you running something, say what and why; don't claim
-   it.
-4. **Check the claims.** Every claim in the PR description (what changed, the
-   commands and their results, decisions, deviations) must match the commits
-   and the diff. A claim the diff doesn't support is a major finding. A
-   departure from the task that the description doesn't declare is a finding.
+   the checks the project's `AGENTS.md` requires. The project requires them to
+   pass, so a required check that is missing, skipped, replaced by a narrower
+   one, failed or didn't finish is a major finding, even when the report says
+   so honestly. Rerun at least one check yourself: the narrowest that
+   exercises the change. Rerun more where the risk is higher. A check you
+   rerun that fails is a major finding, with its output. A command passed only
+   if you saw it finish with exit status 0. No output, or a wrapper that
+   returned early, is not a pass. If the sandbox stops you running something,
+   say what and why; don't claim it.
+4. **Check the claims.** Check each claim in the PR description against its
+   own evidence:
+   - what changed: the commits and the diff;
+   - commands and their results: the checks you rerun;
+   - decisions: where they are recorded (the project's decision records, or
+     the PR saying who decided).
+
+   A claim the evidence contradicts is a major finding. A claim you can't
+   check isn't false: say what you couldn't check. A departure from the task
+   that the description doesn't declare is a finding.
 5. **Check scope and authority.** Work outside the task is a finding; it
    belongs under "left over", not in this PR. A change that needs a decision
    nobody has recorded is a major finding marked **needs Mark**. The project's
@@ -91,8 +99,9 @@ in the output below, so it can't be misread.
 
 Use **major** for a defect in behaviour the change claims, a security or
 data-loss risk, inadequate tests for a claimed behaviour (the test-adequacy
-profile says when), a false claim in the PR description, a required check
-that is missing, or a decision that needs Mark. Each profile has a guide for
+profile says when), a claim in the PR description that the evidence
+contradicts, a required check that is missing or didn't pass, or a decision
+that needs Mark. Each profile has a guide for
 its own findings.
 
 A major finding means another review round, in a fresh session. Minor findings

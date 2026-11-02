@@ -47,21 +47,25 @@ case.
 
 Answer by experiment, not by reading. Whenever you can run tests, probes are
 required. Pick the one to three places in the change whose failure would
-matter most: usually the "done when", a refusal or a write. For each:
+matter most: usually the "done when", a refusal or a write. First run the
+narrowest test command that covers them, and see it pass. Then, for each:
 
 1. copy the file to a temp dir;
 2. make one small wrong change: invert a condition, drop a negation, swap `&&`
    and `||`, return early, skip a write, change a constant;
-3. run the narrowest test command that should catch it;
+3. run the same test command;
 4. restore the file from the copy, and check with `git diff --stat` that it's
    back.
 
-If the change fixes a bug, one probe undoes the fix: put the production code
-back as it was on the base branch, keep the new tests, and run them. The new
-test must fail. If it passes, it doesn't guard the bug it was written for.
+If the change fixes a bug, one probe undoes the fix: put the production code's
+behaviour back as it was on the base branch, keeping anything the new tests
+need to compile, and run the new tests. The new test must fail. If it passes,
+it doesn't guard the bug it was written for.
 
-A probe the tests don't catch is a finding: name the test case that's
-missing. Report every probe, caught or not. If you can't run tests, say so,
+A probe counts as caught only when a test's assertion fails. A build failure,
+a setup error or an unrelated failure is inconclusive: adjust the probe so it
+builds and run it again, or report it as inconclusive. A probe the tests don't
+catch is a finding: name the test case that's missing. Report every probe, caught or not. If you can't run tests, say so,
 mark the probes not run, and judge the tests by reading. Say that the
 judgement is unproven.
 
