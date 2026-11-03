@@ -50,7 +50,7 @@ Codex reviewing Claude's work:
 gh pr view <n> --json title,body --jq '"# \(.title)\n\n\(.body)"' |
   codex exec -s workspace-write --ephemeral \
     -m gpt-6.1-sol -c model_reasoning_effort=xhigh \
-    -o review.md "$prompt"
+    -o "$out/review.md" "$prompt"
 ```
 
 Claude reviewing Codex's work:
@@ -58,8 +58,12 @@ Claude reviewing Codex's work:
 ```sh
 gh pr view <n> --json title,body --jq '"# \(.title)\n\n\(.body)"' |
   claude --add-dir /home/mark/projects/jig --permission-mode auto \
-    --model opus --effort xhigh -p "$prompt" > review.md
+    --model opus --effort xhigh -p "$prompt" > "$out/review.md"
 ```
+
+`out` is a directory outside the checkout, such as `out=$(mktemp -d)`. A
+`review.md` in the checkout would be an untracked file in the tree the
+reviewer must leave clean, and easy to commit by mistake.
 
 `workspace-write` and `--permission-mode auto` let the reviewer run tests and
 probes; a read-only sandbox can't run Go tests, so its review would rest on
@@ -68,7 +72,8 @@ command records what produced the review.
 
 ### Posting the review
 
-The session that launched the reviewer posts one PR comment:
+The session that launched the reviewer reads `$out/review.md` and posts one
+PR comment:
 
 ```markdown
 ## Review: <Codex or Claude>, round <n>: <APPROVE or CHANGES>
