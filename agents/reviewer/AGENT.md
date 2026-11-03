@@ -80,11 +80,17 @@ Read specs and ADRs only where the change touches them.
 
 ## The working tree
 
-You may run commands. For a test probe you may edit a file in the working
-tree: copy it to a temp dir first, and restore it from the copy as soon as
-the probe has run. Before your first probe and again at the end, run
-`git status --short`; the two outputs must match. Never commit, push, stash,
-reset, switch branches, or write to GitHub.
+You may run commands. Run the checks in the checkout. Run the program the
+project builds, and any experiment that needs a git repository, in a
+temporary directory: `git status` doesn't show writes to ignored files or
+inside `.git`, so you could change the project's state and still report a
+clean tree.
+
+For a test probe you may edit a file in the working tree: copy it to a temp
+dir first, and restore it from the copy as soon as the probe has run. Before
+your first probe and again at the end, run `git status --short`; the two
+outputs must match. Never commit, push, stash, reset, switch branches, or
+write to GitHub.
 
 ## Severity
 
