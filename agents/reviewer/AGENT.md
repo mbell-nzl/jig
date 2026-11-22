@@ -68,10 +68,12 @@ Read specs and ADRs only where the change touches them.
 
    Either way, a passing suite shows the tests pass, not that they are
    adequate: spend your own runs on the change, with the narrowest tests that
-   exercise it and the test-adequacy profile's probes. A command passed only
-   if you saw it finish with exit status 0. No output, or a wrapper that
-   returned early, is not a pass. If the sandbox stops you running something,
-   say what and why; don't claim it.
+   exercise it and the test-adequacy profile's probes. A command you run
+   passed only if you saw it finish with exit status 0. No output, or a
+   wrapper that returned early, is not a pass. A check the named record
+   covers passed if the record shows it passed on this tree; say so, with the
+   record's ID, rather than claiming you ran it. If the sandbox stops you
+   running something, say what and why; don't claim it.
 4. **Check the claims.** Check each claim in the PR description against its
    own evidence:
    - what changed: the commits and the diff;
