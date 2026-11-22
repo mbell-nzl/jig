@@ -53,16 +53,32 @@ Read specs and ADRs only where the change touches them.
    the checks the project's `AGENTS.md` requires. The project requires them to
    pass, so a required check that is missing, skipped, replaced by a narrower
    one, failed or didn't finish is a major finding, even when the report says
-   so honestly. Rerun at least one check yourself: the narrowest that
-   exercises the change. Rerun more where the risk is higher. A check you
-   rerun that fails is a major finding, with its output. A command passed only
-   if you saw it finish with exit status 0. No output, or a wrapper that
-   returned early, is not a pass. If the sandbox stops you running something,
-   say what and why; don't claim it.
+   so honestly.
+   - **Recorded checks.** Some projects run their required checks through
+     their own tooling, which executes each one and records its result
+     against the tree it ran on (fid's `fid check` does). When your prompt
+     names such a record for the head you are reviewing, that record is the
+     evidence for those checks: don't rerun them on that tree. Rerun only
+     what the record doesn't cover: a required check it doesn't list, or a
+     different head. A required check the record doesn't show as passed is a
+     major finding.
+   - **Otherwise,** rerun at least one check yourself: the narrowest that
+     exercises the change. Rerun more where the risk is higher. A check you
+     rerun that fails is a major finding, with its output.
+
+   Either way, a passing suite shows the tests pass, not that they are
+   adequate: spend your own runs on the change, with the narrowest tests that
+   exercise it and the test-adequacy profile's probes. A command you run
+   passed only if you saw it finish with exit status 0. No output, or a
+   wrapper that returned early, is not a pass. A check the named record
+   covers passed if the record shows it passed on this tree; say so, with the
+   record's ID, rather than claiming you ran it. If the sandbox stops you
+   running something, say what and why; don't claim it.
 4. **Check the claims.** Check each claim in the PR description against its
    own evidence:
    - what changed: the commits and the diff;
-   - commands and their results: the checks you rerun;
+   - commands and their results: a recorded check's record (step 3), or the
+     checks you rerun;
    - decisions: where they are recorded (the project's decision records, or
      the PR saying who decided).
 
