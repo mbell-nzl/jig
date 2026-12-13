@@ -27,16 +27,13 @@ the obstacle and mark any output draft.
 Write `.agents/skills/verify-<app>/SKILL.md` with a lowercase, hyphenated
 app name. Link `.claude/skills/verify-<app>` to
 `../../.agents/skills/verify-<app>`; report conflicts instead of replacing
-existing paths. Set `name: verify-<app>`. Its `description:` names the app,
-surfaces and when to use it, and says it **launches and drives the app**.
-Keep it on one line so Claude Code's `/run` reads it in full.
+existing paths. Set `name: verify-<app>`. Its `description:` names the app
+and surfaces and says it **launches and drives the app** to check a change
+in the running app. Say when not to use it, too. Keep it on one line so
+Claude Code's `/run` reads it in full.
 
-Set `disable-model-invocation: true` and write `agents/openai.yaml` with only:
-
-```yaml
-policy:
-  allow_implicit_invocation: false
-```
+Let the generated skill trigger on its own: omit
+`disable-model-invocation` and `agents/openai.yaml`.
 
 Use real commands and handles, with no placeholders. Each command must
 work in a fresh shell; pass run handles explicitly.
@@ -46,7 +43,7 @@ work in a fresh shell; pass run handles explicitly.
 | Launch | Preparation and startup from empty scratch data, migrations, seeds and a bounded wait for usable state. |
 | Doctor | Read-only instance, build, isolation and access checks before driving and whenever something looks wrong. |
 | Drive | Read the feature index and chosen feature file; use its user commands or stable UI handles through the harness. |
-| Evidence | Record feature, entry point, build, actions, results and side effects. Confirm results through a second read-only view. Use real user paths; mocks only at existing external boundaries. For a dry run or test mode, observe what it skips instead of trusting its name. Store evidence outside disposable state, in a git-ignored path or outside the checkout. Exclude or mask secrets in every artifact, including failure logs and recordings; keep the action and observed result without secret values. |
+| Evidence | Record feature, entry point, build, actions, results and side effects. Confirm mutations and stored side effects through a second read-only view. For a read-only journey, compare the observed output with the expected result. Use real user paths; mocks only at existing external boundaries. For a dry run or test mode, observe what it skips instead of trusting its name. Store evidence outside disposable state, in a git-ignored path or outside the checkout. Exclude or mask secrets in every artifact, including failure logs and recordings; keep the action and observed result without secret values. |
 | Cleanup | Exact teardown of only this run's processes, sessions and scratch state, including failures. Keep evidence. |
 | Helpers | Executable helpers with their invocations. Helpers taking a run handle reject an empty one. Say if none are needed. |
 
