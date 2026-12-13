@@ -14,8 +14,8 @@ behaviour in the map.
 
 Find the project's `verify-<app>` skill, usually in `.agents/skills/`.
 Resolve links to avoid counting one folder twice. If several remain, ask
-which; if none, stop and point to [create-verify](../create-verify/SKILL.md)
-to read instead.
+which; if none, tell the person there is no verify skill and that
+[create-verify](../create-verify/SKILL.md) makes one, then stop.
 
 Read the skill and `features/README.md`. Reconcile its index with the
 feature files: fix missing, duplicate and dead entries. Finish with working
@@ -27,11 +27,14 @@ For each feature, record a source-based summary, source paths, likely drift
 with citations, and a live recipe. Use one fresh read-only session per
 feature only when the harness offers them and the person asked for
 subagents; otherwise read one at a time. These readers neither drive nor
-edit.
+edit. Spot-check cited drift.
 
-Check drift citations and recent changes for omitted user features; require
-a concrete source path before adding one to the pass. Finish with a source
-summary and recipe for every feature, including confirmed omissions.
+Search changes since the map last changed (`git log -1 -- <skill folder>`)
+for omitted user features; require a concrete source path before adding
+one to the pass. Draft each missing feature file using
+[create-verify's feature-map step](../create-verify/SKILL.md#3-seed-the-feature-map)
+and add its index entry. Finish with a source summary and recipe for every
+feature, including confirmed omissions.
 
 ## 3. Drive every feature
 
@@ -39,19 +42,24 @@ Follow the app skill's Launch, Doctor, Drive, Evidence and Cleanup. For
 evidence requirements, read [create-verify's Evidence rules](../create-verify/SKILL.md#evidence-rules).
 Combine recipes where practical; use the app skill's shared instance or
 fresh CLI sessions. Drive every feature even when source looks clean.
+If the app skill cannot isolate state, follow [create-verify's shared-state rule](../create-verify/SKILL.md#1-interview-the-repo)
+and ask the person before each run.
 
-- Run Doctor before the first drive and on each fresh session. If anything
-  fails or looks wrong, read [recovery.md](recovery.md) before continuing.
+Read [recovery.md](recovery.md) when Doctor or a drive fails, something
+looks wrong, or a prerequisite prevents coverage.
+
+- Run Doctor before the first drive and on each fresh session.
 - After every cleanup, check that captured evidence remains readable at
   its named paths.
 - Clean each drive's spent resources, including failed attempts. Keep a
-  shared instance only while needed; tear down after the last proof,
-  including repairs. Finish with nothing from this run left running.
+  shared instance only while needed for drives and repair proofs.
 
 Keep scratch notes outside committed files: per-feature source and live
 coverage, entry points tried or untried, expected and observed results,
 evidence paths and unmet prerequisites. A different entry point cannot
 prove a skipped one.
+Finish when every feature and entry point has a recorded live result:
+passed, failed with evidence, or covered-unreachable with its prerequisite.
 
 ## 4. Triage and prove corrections
 
@@ -62,16 +70,21 @@ prove a skipped one.
 - **Product regression:** report reproduction, expected and observed
   behaviour and evidence. Leave product repairs to another task.
 
-Re-drive every corrected journey before shipping. If the intended behaviour
-is unclear, ask the person and mark the pass blocked instead of rewriting
-the expectation.
+Re-drive every corrected journey and prove each newly mapped journey before
+shipping. If the intended behaviour is unclear, ask the person and keep the
+expectation; if the pass must end before they answer, it is blocked.
 
 ## 5. Ship or stop
 
-Report coverage, regressions, surviving evidence and one outcome:
+Run final Cleanup after all repair proofs. Check that evidence remains
+readable and nothing from this run is left running.
 
-- **clean:** every feature has source and live coverage; nothing to ship.
-  No branch or PR.
+List covered-unreachable features and entry points first, with their routes
+and exact prerequisites; these count as covered. Report remaining coverage,
+regressions, surviving evidence and one outcome:
+
+- **clean:** every feature has source coverage and a recorded live result;
+  nothing to ship. No branch or PR.
 - **changed:** coverage is complete and corrections are proven. Re-read
   every changed file; put only verify-folder corrections in one PR for the
   person's review.

@@ -19,8 +19,9 @@ prevents coverage. The edit boundary in `SKILL.md` still applies.
 4. For an unreachable feature or entry point, record the route attempted
    and exact unmet prerequisite, such as auth, entitlement, OS or external
    state. Add an omitted prerequisite to the map, keeping the journey's
-   expected result intact. Label it unreachable, never passed; if a
-   feature still lacks live coverage, the pass is blocked.
+   expected result intact. Label it covered-unreachable, never passed;
+   the recorded route and prerequisite count as coverage. Tool, access
+   and Doctor failures stay blocked under step 3.
 
 Resume only from a healthy known state. On stopping, run the app skill's
 Cleanup and check surviving evidence as required by the main pass. Report
