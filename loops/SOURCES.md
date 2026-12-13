@@ -1,0 +1,71 @@
+# Default loop: sources
+
+## Sources
+
+| Source | Commit | Licence | What was used |
+|---|---|---|---|
+| fid: `loops/loop.py`, `loops/prompts/`, `loops/README.md`, `loops/selftest.py`, `loops/selftest_stubs.py`, `loops/selftest_leftovers.py`, `loops/selftest.sh` | `226f8f495b818038d9528c1e3423fde2f4fb74e0` | MIT, Mark Bell; checked fid's root `LICENSE` | Copied the loop, all three prompts, README and standalone tests, then made the changes below. |
+| fid: `docs/specs/LOOP_CONTRACT.md` and D2 in `docs/reset/2026-10-31-reset-decisions.md` | `226f8f495b818038d9528c1e3423fde2f4fb74e0` | MIT, Mark Bell | fid owns the contract; jig ships one default loop. Copied the exact fenced JSON declaration into `contract.json`. |
+| jig: `AGENTS.md`, `docs/plan/v0.1.0.md`, `docs/briefs/loop.md`, `skills/build/`, `agents/reviewer/AGENT.md` and `docs/briefs/install.md` | `7f7ba3e310dd8c89e35869776b1321dda56bee4b` | MIT, Mark Bell; build's sources retain their own notices | Scope, shared builder habits, installed paths and the reviewer/profile interface. The merged build PR's prompt-line map guided the cuts; no external testing prose was copied into the loop. |
+
+fid's source checkout is `/home/mark/projects/fid`. The source paths above
+were clean when read on 2026-12-14. Its loop's last changing commit was
+`f3baef41768d07bbb01942662bc9203883232a95`; the source revision in the table
+also includes the later kit decisions.
+
+## Differences from fid's copy
+
+| File | Change and reason |
+|---|---|
+| `loop.py` | Read `contract.json` beside the script instead of fid's adjacent documentation. This keeps the same required fields and kinds without requiring fid's checkout or docs in every project. `fid-cli.v2` startup and reply guards are unchanged. |
+| `loop.py` | Remove the `LOOP_GH_REPO` default and require a nonblank explicit repository before any fid call. A project can obtain it with `gh repo view`; no repository is guessed. |
+| `loop.py` | Remove the `LOOP_BACKLOG_EPIC` default. The existing blank-setting refusal now also handles an unset setting, only when a report has leftovers. Filing, stable keys, answers, parking and backup otherwise stay the same. |
+| `prompts/builder.md` | Point to the installed `build` skill for reading, scope, testing, committing, decision escalation and reporting. Remove fid's Go commands and package bans; the project's AGENTS.md owns its commands. Retain loop-specific check/hold/retry syntax, failed-check exits, answers, ledger isolation, parking, report path, lane/rollback and leftover ingestion rules. |
+| `prompts/reviewer.md` | Name the installed jig reviewer and `review-code` / `review-test-adequacy` profiles. Keep fid's JSON as the output instead of the reviewer's Markdown format. Replace fid-specific full-suite examples with the same general prohibition; focused tests and overlay probes remain. |
+| `README.md` | Describe installation and prerequisites for any fid project, explicit project settings, the bundled declaration and fid's contract authority. Replace fid-only documentation/build targets and live-checkout wording with project instructions. All runtime settings and the inherited workflow remain documented. |
+| `selftest.py` | Add startup repository and process-level missing-backlog guards. Update prompt expectations to the build pointer instead of the removed Go commands. Isolate inherited `LOOP_*` / `STUB_*` settings and XDG cache state. Use Mark's name and an empty fixture git email, with no address. Replace the Go-watchdog comment with the caller/project check. |
+| `selftest_leftovers.py` | Replace the old default-backlog assertion with refusal-before-filing when unset, as the brief requires. Keep explicit-backlog filing/retry tests and both invalid-configuration and empty-report coverage. |
+| `selftest_stubs.py` | Add only a builder-leftovers scenario, with a satisfied check and normal heartbeat, so the real loop reaches the missing-backlog guard and exercises interruption handling. |
+| `contract.json` | Add the exact fid-owned JSON block, without changing or extending the contract. |
+| `.gitignore` | Ignore Python's generated `__pycache__/` so direct self-test runs leave no untracked bytecode. |
+| `SOURCES.md` | Add provenance, this difference list and the MIT notice so copies retain their source and licence. |
+
+`prompts/judge.md` and `selftest.sh` are byte-for-byte copies, including
+their file modes. No Go test files are copied: fid's policy tests and
+integration journeys stay in fid. Branch/PR naming, role/model defaults,
+one reviewer command for both streams, fid calls and lifecycle are retained
+apart from the two settings above. No dependency was added.
+
+## Use
+
+- fid's README records prior loop runs; those are source history, not new
+  jig trials.
+- No real project task has run through jig's copy yet. This promotion is
+  verified with isolated self-tests; the PR records the commands and
+  results. Record the first real project use here when it happens.
+
+## Notice
+
+```text
+MIT License
+
+Copyright (c) 2026 Mark Bell
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
