@@ -29,7 +29,7 @@ byte-for-byte comparison against source 3's git history established source
 | Actual intent and completion | 5 | Kept probing conventional answers for the desired outcome, a concrete final restatement and explicit confirmation. Dropped the numeric stop threshold, predictions about future answers, other lifecycle skills and the optional-save gate: this brief requires every decision saved as it lands and all choices settled before the handoff. |
 | Inline records and language | 3, 4, 6 | Kept immediate glossary and architecture updates, canonical terms, concrete scenarios and code cross-checks. Kept existing ADR and glossary locations; propose the running decisions file for the person's veto before the first write, so an existing log does not silently override their choice. Replaced fixed V1 paths and `DEC-NNN` assumptions with project conventions and portable defaults. All choices go in the running file; architecture changes also update ADRs, rather than limiting records to hard-to-reverse choices. |
 | Record formats | 3, 4 | Adapted the short ADR and glossary formats into `recording.md`, loaded only before writing. Kept superseded records with links instead of upstream's ADR deletion so readers can see the history without git. Added the running decision tree, rationale, alternatives and links so an interrupted interview can resume. |
-| Parked questions | 1, 2 | Look up tasks waiting for the person with `fid status` before mapping decisions. Give the person `fid answer --actor human:<name> -- <task> '<settled answer>'`, putting flags before `--` so an answer starting with `--` stays text. Checked against the CLI source, tests and installed CLI. The agent checks installed help and fills the command safely; the person records the answer. Filing the design remains with `plan-work`. |
+| Parked questions | 1, 2 | Look up tasks waiting for the person with `fid status` before mapping decisions. Per the orchestrator's round 2 reconciliation with jig #10, give the person the `fid answer` line from `catch-up`'s **With fid** section, with the chosen option written out in full. `catch-up` owns the command; the person records the answer. Filing the design remains with `plan-work`. |
 
 ## Use
 
@@ -38,7 +38,7 @@ byte-for-byte comparison against source 3's git history established source
   live interview or independent review.
 - No real project task yet. Record the first kauri design interview, its
   task and decision-file references, and what it showed before rollout
-  beyond kauri, as decision 9 requires.
+  beyond kauri, as the skills review's decision 9 requires.
 
 ## Notices
 

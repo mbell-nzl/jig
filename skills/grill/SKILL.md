@@ -73,12 +73,7 @@ stop; planning starts when they ask for it.
 Before mapping decisions, run `fid status` and note the tasks waiting for
 the person in its **NEEDS YOU** items, including their parked questions.
 
-If a decision answers a task's parked question, give the person the command
-to record it against that question; the person runs it:
-
-```sh
-fid answer --actor human:<name> -- <task> '<settled answer>'
-```
-
-Check `fid answer --help` for the installed flags, and fill in the task,
-answer and actor with shell-safe quoting. `plan-work` files the settled design.
+If a decision answers a task's parked question, give the person the
+`fid answer` line from [catch-up](../catch-up/SKILL.md)'s **With fid** section,
+with the chosen option written out in full. The person runs it.
+`plan-work` files the settled design.

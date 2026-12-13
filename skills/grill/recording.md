@@ -9,9 +9,9 @@ settled to write.
 ## Running decisions file
 
 Use the file selected in `SKILL.md`, with the session date and a short topic
-slug for the default path. Keep the goal and decision tree here so another
-session can see which choices are settled, open or reopened and what depends
-on what.
+slug for the default path. If that file already has entries, follow its
+format and numbering. Keep the goal and decision tree here so another session
+can see which choices are settled, open or reopened and what depends on what.
 
 For each settled decision, append:
 
