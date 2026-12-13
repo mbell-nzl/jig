@@ -17,6 +17,8 @@ only what the repo cannot show. Read only recipes for the chosen surfaces:
 - [Web](recipes/web.md): browser interfaces.
 - [GUI](recipes/gui.md): desktop and mobile interfaces.
 
+If state cannot be isolated, say so in the generated skill and ask the
+person before driving shared state.
 Finish with startup and driver instructions. If either is blocked, report
 the obstacle and mark any output draft.
 
@@ -25,9 +27,9 @@ the obstacle and mark any output draft.
 Write `.agents/skills/verify-<app>/SKILL.md` with a lowercase, hyphenated
 app name. Link `.claude/skills/verify-<app>` to
 `../../.agents/skills/verify-<app>`; report conflicts instead of replacing
-existing paths. Set `name: verify-<app>`. Its description names the app,
-surfaces and when to use it, and says it **launches and drives the app**
-so Claude Code's `/run` can find it.
+existing paths. Set `name: verify-<app>`. Its `description:` names the app,
+surfaces and when to use it, and says it **launches and drives the app**.
+Keep it on one line so Claude Code's `/run` reads it in full.
 
 Set `disable-model-invocation: true` and write `agents/openai.yaml` with only:
 
@@ -36,16 +38,17 @@ policy:
   allow_implicit_invocation: false
 ```
 
-Use real commands and handles, with no placeholders:
+Use real commands and handles, with no placeholders. Each command must
+work in a fresh shell; pass run handles explicitly.
 
 | Section | What it must give the next agent |
 |---|---|
 | Launch | Preparation and startup from empty scratch data, migrations, seeds and a bounded wait for usable state. |
 | Doctor | Read-only instance, build, isolation and access checks before driving and whenever something looks wrong. |
 | Drive | Read the feature index and chosen feature file; use its user commands or stable UI handles through the harness. |
-| Evidence | A location outside disposable state; record feature, entry point, build, actions, results and side effects through a second read-only view. Use real user paths; mocks only at existing external boundaries. Observe actual dry-run effects. |
+| Evidence | Record feature, entry point, build, actions, results and side effects. Confirm results through a second read-only view. Use real user paths; mocks only at existing external boundaries. For a dry run or test mode, observe what it skips instead of trusting its name. Store evidence outside disposable state, in a git-ignored path or outside the checkout. Exclude or mask secrets in every artifact, including failure logs and recordings; keep the action and observed result without secret values. |
 | Cleanup | Exact teardown of only this run's processes, sessions and scratch state, including failures. Keep evidence. |
-| Helpers | Executable helpers with their invocations, or an explicit statement that none are needed. |
+| Helpers | Executable helpers with their invocations. Helpers taking a run handle reject an empty one. Say if none are needed. |
 
 Finish when another agent can follow it without this interview.
 
@@ -64,17 +67,21 @@ Finish when every index link resolves.
 
 ## 4. Prove it
 
-Run Launch, Doctor, one mapped journey, Evidence and Cleanup. Confirm
-evidence remains readable after teardown; only then call it ready. Report
-other journeys as untried and any setup a stand-in supplied as unverified
-on the real target. A blocked proof leaves a draft with its failure and
-evidence location.
+Run Launch, Doctor, one mapped journey, Evidence and Cleanup. Compare the
+observed result with the feature's expected end state and confirm evidence
+remains readable after teardown; only then call the journey proven and the
+skill ready.
 
-## With fid
+Run Cleanup after every failed attempt too. Fix errors in the generated
+skill and rerun. Report any end-state mismatch and keep the skill draft
+until it is resolved. Leave a blocked draft only for obstacles you cannot
+fix here, such as a missing tool, missing access or a product bug, with the
+failure and evidence location.
 
-Each mapped journey an epic depends on can become an epic validation
-(`fid epic validation add`): check-backed if setup-checks made it a check,
-otherwise a person's pass using the feature file as the recipe.
+Report other journeys as untried. A stand-in is a substitute for the real
+target, such as a container in place of a fresh VM. List any setup it
+supplied that the real target will not; those steps remain unverified on
+the real target.
 
 ## 5. Hand over
 
@@ -82,3 +89,10 @@ Report skill, map, proven journey and surviving evidence paths. Point to
 [setup-checks](../setup-checks/SKILL.md) to turn repeatable journeys into
 checks, and [maintain-verify](../maintain-verify/SKILL.md) to keep the map
 honest. Read the relevant file when continuing with either job.
+
+## With fid
+
+Offer the person epic validations for mapped journeys their epic depends
+on (`fid epic validation add`). `setup-checks` runs after this skill; use
+check-backed validations once it has made the checks, otherwise a person's
+pass using the feature file as the recipe.

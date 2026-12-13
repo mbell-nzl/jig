@@ -1,7 +1,8 @@
 # Browser recipe
 
 Read when the app has a web interface. Also read [service.md](service.md)
-when starting its backend or dev server.
+when starting its backend or dev server. Follow the core's
+[Evidence rules](../SKILL.md#2-write-the-app-skill).
 
 ## Choose the browser route
 
@@ -11,10 +12,11 @@ required setup. If none is available, report that prerequisite before
 claiming the skill can drive the app.
 
 Launch at the recorded local URL in a fresh browser context or disposable
-profile with explicit test auth and seed data. Doctor checks the intended
-URL, app build, signed-in identity and a usable initial page. Keep browser
-state separate between runs so cached credentials or storage cannot supply
-missing setup.
+profile with the journey's seed data and authentication setup. Doctor
+checks the intended URL, app build, usable initial page and expected
+authentication state, including anonymous access where applicable. Keep
+browser state separate between runs so cached credentials or storage
+cannot supply missing setup.
 
 ## Inspect, act, assert
 

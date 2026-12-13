@@ -1,7 +1,8 @@
 # CLI and TUI recipe
 
 Read when the app is driven through a terminal. Use these details to write
-the app skill and feature journeys.
+the app skill and feature journeys. Follow the core's
+[Evidence rules](../SKILL.md#2-write-the-app-skill).
 
 ## Prepare and identify
 
