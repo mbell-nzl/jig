@@ -27,7 +27,7 @@ Mark approved reading source 1 and nothing else from the V1 archive.
 | §5 No weakened tests | 3, `AGENTS.md` ("Never delete or weaken a test to get green") | New in review form. |
 | §6 Tests that can be trusted | 2, `agents/test-engineer.md` (independent tests, names that read as specifications, "a test that never fails is as useless as a test that always fails") | Added determinism and machine-state checks. |
 | Severity guide | 1, 2 | Mapped onto the reviewer's three labels. Missing evidence for a claimed behaviour is major; incomplete coverage of lower-risk cases is minor. |
-| Shared testing rules (2026-12-13) | 4, 5 | Moved the general testing rules into `../build/SKILL.md#testing` and made this profile read that file. Kept the review-specific claim-to-test map, coverage findings, independent one-to-three probes (including undoing a bug fix), weakening assessment and severity. The original derivations in the rows above still apply; build retains the inherited MIT notice too. |
+| Shared testing rules (2026-12-13) | 4, 5 | Moved the general testing rules into `../build/SKILL.md#testing` and made this profile apply its test-quality rules and anti-patterns. Red/green order and the sweep remain the builder's process; the profile's probes stand in for them in review. Moved probe outcome classification to `../build/mutation-sweep.md` and pointed there. Kept the review-specific claim-to-test map, coverage findings, independent one-to-three probes (including undoing a bug fix), weakening assessment and severity. The original derivations in the rows above still apply; build retains the inherited MIT notice too. |
 
 ## Use
 

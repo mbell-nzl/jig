@@ -29,8 +29,9 @@ before any code. Skip red/green for wiring and configuration.
   state and effects at system boundaries. Tests should survive changes to
   private helpers and internal call order.
 - Derive specific expected values from requirements or hand-checked
-  examples, independently of the implementation. "Not nil" alone rarely
-  pins a behaviour.
+  examples, independently of the code under test or a mock. Assert the real
+  code's result; checking only a constant, a mock or data the test built
+  itself proves no behaviour. "Not nil" alone rarely pins a behaviour.
 - Mock only system boundaries; prefer real components where cheap. Check
   doubles against real responses, docs, types or a contract test so their
   behaviour cannot drift from the dependency.
@@ -66,6 +67,8 @@ section with one bullet per discovered task, or `None.`.
 Leave merging, pushing to `main` and force-pushing to the person.
 
 ## With fid
+
+Treat Assured-lane work as high-risk.
 
 Run the full checks through `fid check` with your hold after the last
 commit. When blocked, park with `fid park --waiting "<question>"` using

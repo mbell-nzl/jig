@@ -4,10 +4,10 @@ Read this for high-risk work. List the behaviour-bearing changes, then
 choose one small wrong edit for each: invert a guard, return the wrong
 value or skip a write. Each edit should break a promised behaviour.
 
-1. Make an untracked copy of the committed task tree in a temporary
-   directory, with the fixtures and project commands it needs. Mutate only
-   that copy, never tracked files. Keep tests isolated from live services
-   and project state.
+1. Make an untracked copy of the current task tree in a temporary
+   directory, including uncommitted changes, new tests, fixtures and the
+   project commands it needs. Mutate only that copy, never tracked files.
+   Keep tests isolated from live services and project state.
 2. Run the narrowest tests covering the chosen behaviour in that copy and
    see them pass before changing anything. If the baseline fails, resolve
    or report it before probing.
@@ -20,6 +20,7 @@ value or skip a write. Each edit should break a promised behaviour.
    on correct code and fails against the mutation. Commit the added tests
    before the final full checks.
 
-Finish with one result per change: mutation, test command and last output
-line, and caught, survived or inconclusive. Report any unresolved survivor
-or inconclusive probe as a gap; it is not evidence of adequate tests.
+In the PR description, record one result per change: mutation, test command
+and last output line, and caught, survived or inconclusive. Report any
+unresolved survivor or inconclusive probe as a gap; it is not evidence of
+adequate tests.

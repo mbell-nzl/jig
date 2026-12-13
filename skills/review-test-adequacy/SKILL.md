@@ -14,10 +14,11 @@ changed test or test-data file, in every lane.
 Read the tests before the implementation. They show what the author thinks
 the change does.
 
-Then read [build's Testing section](../build/SKILL.md#testing), the shared
-rules for coverage and test quality. Apply those rules to the changed tests
-and check that nothing the change touches has lost coverage. The checks below
-add what is specific to reviewing.
+Then read [build's Testing section](../build/SKILL.md#testing). Apply its
+test-quality rules and anti-patterns to the changed tests and check that
+nothing the change touches has lost coverage. Red/green order and the sweep
+are the builder's process; this profile's probes stand in for them in review.
+The checks below add what is specific to reviewing.
 
 ## 1. A test for every claim
 
@@ -55,12 +56,11 @@ behaviour back as it was on the base branch, keeping anything the new tests
 need to compile, and run the new tests. The new test must fail. If it passes,
 it doesn't guard the bug it was written for.
 
-A probe counts as caught only when a test's assertion fails. A build failure,
-a setup error or an unrelated failure is inconclusive: adjust the probe so it
-builds and run it again, or report it as inconclusive. A probe the tests don't
-catch is a finding: name the test case that's missing. Report every probe, caught or not. If you can't run tests, say so,
-mark the probes not run, and judge the tests by reading. Say that the
-judgement is unproven.
+Classify outcomes and handle inconclusive probes using
+[build's probe outcome rules](../build/mutation-sweep.md). A probe the tests
+don't catch is a finding: name the test case that's missing. Report every
+probe, caught or not. If you can't run tests, say so, mark the probes not run,
+and judge the tests by reading. Say that the judgement is unproven.
 
 ## 4. Assertions on what can be observed
 
