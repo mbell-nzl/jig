@@ -94,6 +94,8 @@ A run proceeds as follows:
 3. For `new`, start the task and create `<brief stem, else fid ID>-<title
    slug>` from `origin/HEAD`, dropping a leading stem from the title before
    making the slug (`2.6 Usage capture` becomes `2.6-usage-capture`).
+   If git rejects the stem-based branch name, use the fid ID in its place
+   (`.gitignore Update rules` becomes `<fid ID>-update-rules`).
    For `resume`, continue the kept work. For
    `rework` caused by `default-conflict`, merge the declared default ref
    first; the fixer resolves any merge conflicts. Pass the task's ID, title,

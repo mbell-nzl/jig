@@ -66,7 +66,9 @@ def task_stem(task):
 def task_branch(task):
     stem = task_stem(task)
     title = task["title"].removeprefix(stem)
-    return stem + "-" + re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+    branch = stem + "-" + slug
+    return branch if sp.run(["git", "check-ref-format", "--branch", branch], capture_output=True).returncode == 0 else task["id"] + "-" + slug
 def pr_title(cwd, task):
     base = run(cwd, "git", "symbolic-ref", "refs/remotes/origin/HEAD")
     subjects = run(cwd, "git", "log", "--reverse", "--format=%s", base + "..HEAD").splitlines()

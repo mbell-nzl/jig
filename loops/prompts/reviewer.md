@@ -6,9 +6,10 @@ supplied context and approved brief as inputs. This prompt's fid JSON output
 replaces the reviewer's final Markdown format.
 
 The loop supplies no PR description. The task's acceptance criteria and the
-approved brief state the claim; the task's recorded check results are the
-verification evidence. Use LOOP_MODEL from the loop's settings for the model
-attribution. A missing PR body is not a finding in this loop.
+approved brief state the claim. The hand-off (`work.review.handoff.id`) is
+fid's record that the lane's required checks passed on this head. Use
+LOOP_MODEL from the loop's settings for the model attribution. A missing PR
+body is not a finding in this loop.
 
 Review the task's whole change in this detached review worktree, at the
 hand-off head supplied below. Read AGENTS.md, the approved brief, and any

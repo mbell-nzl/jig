@@ -61,6 +61,7 @@ class Selftest(unittest.TestCase):
                         inherited.pop("GIT_CONFIG_GLOBAL")
                     result = subprocess.run([sys.executable, "-B", str(SOURCE / "selftest.py"),
                                              "Selftest.test_leftovers_without_backlog_stop_and_park_before_publishing",
+                                             "Selftest.test_project_branch_and_pr_names",
                                              "Selftest.test_review_context_findings"],
                                             cwd=caller, env=inherited, capture_output=True, text=True)
                     after = {str(p.relative_to(caller)): p.read_bytes() for p in caller.rglob("*") if p.is_file()}
@@ -79,10 +80,9 @@ class Selftest(unittest.TestCase):
         tasks = [({"id": "FID-123abc", "spec_md_path": "docs/briefs/2.6.md", "title": "2.6 Usage capture"},
                   "2.6", "2.6-usage-capture"),
                  ({"id": "FID-123abc", "spec_md_path": None, "title": "Usage capture"},
-                  "FID-123abc", "FID-123abc-usage-capture")]
-        for task, stem, branch in tasks:
-            with self.subTest(branch=branch):
-                self.assertEqual(loop.task_branch(task), branch)
+                  "FID-123abc", "FID-123abc-usage-capture"),
+                 ({"id": "FID-123abc", "spec_md_path": "docs/briefs/.gitignore.md", "title": ".gitignore Update rules"},
+                  ".gitignore", "FID-123abc-update-rules")]
         with tempfile.TemporaryDirectory(prefix="jig-loop-names-") as tmp:
             root = Path(tmp)
             with mock.patch.dict(os.environ, isolated_env(root), clear=True):
@@ -93,6 +93,11 @@ class Selftest(unittest.TestCase):
                 commit("fixture")
                 loop.run(root, "git", "update-ref", "refs/remotes/origin/main", "HEAD")
                 loop.run(root, "git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+                for task, stem, branch in tasks:
+                    with self.subTest(branch=branch):
+                        actual = loop.task_branch(task)
+                        self.assertEqual(actual, branch)
+                        loop.run(root, "git", "branch", actual)
                 for subject, selected in (("fix: first change", "fix: first change"),
                                           ("feat(usage): capture", "feat(usage): capture"),
                                           ("feat: later change", "feat(usage): capture")):
@@ -313,7 +318,7 @@ class Selftest(unittest.TestCase):
                             "This prompt's fid JSON output replaces the reviewer's final Markdown format.",
                             "The loop supplies no PR description.",
                             "The task's acceptance criteria and the approved brief state the claim",
-                            "the task's recorded check results are the verification evidence",
+                            "The hand-off (`work.review.handoff.id`) is fid's record that the lane's required checks passed on this head.",
                             "Use LOOP_MODEL from the loop's settings for the model attribution.",
                             "A missing PR body is not a finding in this loop."):
             with self.subTest(instruction=instruction):
