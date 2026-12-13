@@ -89,6 +89,8 @@ parse.
 <approval command> | grep -Fx '<its success line>' && <judge check> && <merge command>
 ```
 
+Without a merge judge, the line drops `<judge check> &&`.
+
 Match the tool's whole documented success line, so neither "Not approved"
 nor a line cut short or run on can pass: `grep -Fx` when it is fixed text,
 or `grep -Ex` with a pattern for the parts that vary. Leave out `-q`, so the
@@ -96,10 +98,14 @@ person sees it. `grep` reads only standard output, so check the line goes
 there. An approval cancelled at its prompt can still exit 0, so plain `&&`
 doesn't gate the merge.
 
-If the line stops after the approval, open your next message with why, and
-the judge's view if it has one. Then give the merge command on its own, for
-the person to run if they still want to merge; if the version changed,
-write a fresh report on the new one instead.
+If the line stops after the approval, read the version and the verdict
+again, and open your next message with why it stopped. Give the merge
+command on its own, for the person to run if they still want to merge, only
+when the version your report named is still current and you can report the
+judge's revealed verdict on it or confirm the judge recorded none. If the
+version changed, write a fresh report on the new one instead. If
+you still can't read the version or the verdict, say what failed, and keep
+the PR's status line at "not ready: <what failed>" until you can.
 
 Reason text the person will sign, such as an approval's reason, states facts
 only: what was reviewed, what passed, on which commit. Ask about any doubt
@@ -132,14 +138,19 @@ Send when each of these holds:
   unless one is recorded first. Read it the same way after the line runs.
 - Give the person's fid commands with their actor and a facts-only reason.
   `fid approve` prints only `✓ Approved <task> · decision <id>` to standard
-  output, where `<id>` is `PDN-` and six hex digits, and its prompt shows
-  the hand-off it approves. fid has merge judges, so the gated line always
-  checks one. Fill in the task, the hand-off you named, the PR and the
-  reviewed head:
+  output, where `<id>` is `PDN-` and six hex digits. It approves the task's
+  latest hand-off, which its prompt shows as
+  `Hand-off <hand-off> · <base>..<head>` before `Type <task> to approve:`.
+  fid has merge judges, so the gated line always checks one. Fill in the
+  task, the hand-off you named, the PR and the reviewed head:
 
   ```sh
   fid approve <task> --actor human:<name> --reason '<facts>' | grep -Ex '✓ Approved <task> · decision PDN-[0-9a-f]{6}' && fid show <task> --json | jq -n --arg h <hand-off> '(first(inputs) // ("Not merged: fid show gave no result.\n" | halt_error(1))).result as $r | if $r.handoff.id != $h then ("Not merged: the hand-off is now \($r.handoff.id // "unknown"), not \($h); ask for a fresh report.\n" | halt_error(1)) else ([($r.judge_rounds // [])[] | select(.handoff_id == $h)] | last | .verdict // "") as $v | if $v == "MERGE" then empty else ("Not merged: the merge judge on this hand-off says \(if $v == "" then "nothing yet (sealed or missing)" else $v end).\n" | halt_error(1)) end end' && gh pr merge <n> --repo <owner/repo> <merge method> --match-head-commit <sha>
   ```
+
+  Just before the line, tell the person to type the task ID at the prompt
+  only if it shows the hand-off you named, and otherwise to press Enter,
+  which cancels, and ask for a fresh report.
 
   The others:
 
