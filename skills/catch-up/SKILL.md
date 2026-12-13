@@ -78,20 +78,28 @@ commit that was reviewed where the host allows it (on GitHub,
 method).
 
 When an approval and a merge go together, give one line that merges only
-if the approval printed its documented success line and, where a merge
-judge's verdict is sealed until the approval, that verdict on the version
-being merged says merge. Otherwise the line stops before merging and says
-why. If it stops on the judge, open your next message with the judge's view.
+if the approval printed its documented success line and, where the project
+uses a merge judge, the judge's verdict says merge. The judge check reads
+the verdict on the version your report names. It stops the line, saying why,
+if a newer version has arrived since the report, and whenever it can't read
+a verdict: none recorded or revealed yet, a failed read or output it can't
+parse.
 
 ```sh
-<approval command> | grep '^<its success line>' && <judge check> && <merge command>
+<approval command> | grep -Fx '<its success line>' && <judge check> && <merge command>
 ```
 
-Match the success line exactly from its start, its fixed text taken literally,
-not as a substring, so "Not approved" can't pass. Leave out `-q`, so the
+Match the tool's whole documented success line, so neither "Not approved"
+nor a line cut short or run on can pass: `grep -Fx` when it is fixed text,
+or `grep -Ex` with a pattern for the parts that vary. Leave out `-q`, so the
 person sees it. `grep` reads only standard output, so check the line goes
 there. An approval cancelled at its prompt can still exit 0, so plain `&&`
-doesn't gate the merge. Leave out the judge check where there is no judge.
+doesn't gate the merge.
+
+If the line stops after the approval, open your next message with why, and
+the judge's view if it has one. Then give the merge command on its own, for
+the person to run if they still want to merge; if the version changed,
+write a fresh report on the new one instead.
 
 Reason text the person will sign, such as an approval's reason, states facts
 only: what was reviewed, what passed, on which commit. Ask about any doubt
@@ -113,18 +121,27 @@ Send when each of these holds:
 
 - Start the list of what waits from `fid status`: its NEEDS YOU block.
 - Name tasks, review rounds, hand-offs, questions and decisions by their fid
-  IDs.
+  IDs. For each task you bring for approval, name the hand-off your report
+  describes: `.result.handoff.id` from `fid show <task> --json`.
+- Read the merge judge from the same JSON: the last of `.result.judge_rounds`
+  whose `handoff_id` is that hand-off. A judge's verdict stays sealed until
+  the person's first call on the hand-off: an approval, a `fid hold` or an
+  observed merge. If that round has `"sealed": true`, say it's sealed and
+  that the gated line checks it. If it's revealed, report it as you would a
+  reviewer. If there's no round, say the line will stop after the approval
+  unless one is recorded first. Read it the same way after the line runs.
 - Give the person's fid commands with their actor and a facts-only reason.
   `fid approve` prints only `✓ Approved <task> · decision <id>` to standard
-  output, and `fid show <task> --json` gives the current hand-off as
-  `.result.handoff.id`. When `fid show <task>` lists a merge judge round
-  for the current hand-off, the gated line is:
+  output, where `<id>` is `PDN-` and six hex digits, and its prompt shows
+  the hand-off it approves. fid has merge judges, so the gated line always
+  checks one. Fill in the task, the hand-off you named, the PR and the
+  reviewed head:
 
   ```sh
-  fid approve <task> --actor human:<name> --reason '<facts>' | grep '^✓ Approved <task> · ' && fid show <task> --json | jq '.result as $r | ([($r.judge_rounds // [])[] | select(.handoff_id == $r.handoff.id)] | last | .verdict // "") as $v | if $v == "MERGE" then empty else ("Not merged: the merge judge on this hand-off says \(if $v == "" then "nothing yet (sealed or missing)" else $v end).\n" | halt_error(1)) end' && gh pr merge <n> --repo <owner/repo> <merge method> --match-head-commit <sha>
+  fid approve <task> --actor human:<name> --reason '<facts>' | grep -Ex '✓ Approved <task> · decision PDN-[0-9a-f]{6}' && fid show <task> --json | jq -n --arg h <hand-off> '(first(inputs) // ("Not merged: fid show gave no result.\n" | halt_error(1))).result as $r | if $r.handoff.id != $h then ("Not merged: the hand-off is now \($r.handoff.id // "unknown"), not \($h); ask for a fresh report.\n" | halt_error(1)) else ([($r.judge_rounds // [])[] | select(.handoff_id == $h)] | last | .verdict // "") as $v | if $v == "MERGE" then empty else ("Not merged: the merge judge on this hand-off says \(if $v == "" then "nothing yet (sealed or missing)" else $v end).\n" | halt_error(1)) end end' && gh pr merge <n> --repo <owner/repo> <merge method> --match-head-commit <sha>
   ```
 
-  With no judge round, leave out the `fid show … | jq …` step. The others:
+  The others:
 
   ```sh
   fid epic approve <epic> --actor human:<name> --reason '<facts>'
@@ -132,10 +149,6 @@ Send when each of these holds:
   fid accept <id> --actor human:<name> --reason '<facts>'
   ```
 
-- A merge judge's verdict stays sealed until the person's first call on the
-  hand-off: an approval, a `fid hold` or an observed merge. Say that it's
-  sealed and that the gated line checks it. Once the line has run, read the
-  verdict with `fid show <task>` for your next message.
 - When the person settles a design call that answers a parked question,
   give the line that records it. Write the chosen option out in full, for
   example 'Warn, and record the expense' rather than 'A', so it reads
