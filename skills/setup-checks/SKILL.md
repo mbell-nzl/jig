@@ -99,6 +99,8 @@ Policy activates after merge and fetch of `origin/<default>`: give the
 person the exact fetch command. Until then, prove commands directly and
 report mapping activation pending.
 
-When GitHub cannot require jobs, read the installed version's completion
-gates in `docs/specs/06_DESIGN_PLAN_CLI.md`. Record in the bar whether and
-when fid requires CI results. Keep the person's check before merging explicit.
+fid does not block a merge. `fid done` completes a task only once the
+merged commit has green CI; missing or pending CI keeps the task in review.
+When GitHub cannot require jobs, record in the bar that CI blocks a merge
+only through the person's check before merging, and blocks completion
+through `fid done`.
