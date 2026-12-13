@@ -31,6 +31,10 @@ and a task-brief link only when needed.>
 ## Decision index
 <Decision title, short result and link to its recorded reasoning.
 Keep the detail at its existing home.>
+
+## Open decisions
+<Optional; omit this section when there are none. Record unresolved
+questions, including those not yet sharp enough for a decision task.>
 ```
 
 For each validation, state the promised outcome, who checks it and when,
@@ -47,7 +51,7 @@ command or recipe path, and its pass result; mark it planned until it exists.
 
 For decision tasks, replace delivery criteria with the question to settle,
 what blocks it, and where the agreed answer and reason must be recorded.
-Keep questions not yet sharp enough to ticket under unresolved decisions
+Keep questions not yet sharp enough to ticket under Open decisions
 in the epic. The decision-only plan stays awaiting those answers; it must
 not imply that building is ready.
 
@@ -72,7 +76,7 @@ brief to the person instead of guessing.
 <Files, decisions and interfaces the builder needs.>
 
 ## Approved design
-<Mark proposed until approval. Record the chosen behaviour, interfaces,
+<Label proposed until approval. Record the chosen behaviour, interfaces,
 constraints and interacting rules. Link existing decisions for reasons.>
 
 ## Criteria
