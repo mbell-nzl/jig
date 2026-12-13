@@ -36,6 +36,10 @@ run.
    person takes, each in its own code block. When an approval and a merge
    go together, give one line that merges only if the approval printed
    its success line (the gated line in `feedback_gated_approve_merge.md`).
+   (Amended 2026-12-13, Mark's decision on jig #10: the success line is
+   matched exactly, not as a substring, and with a merge judge the same
+   line also checks the judge's revealed verdict on the current hand-off;
+   see 6.)
 3. **Reason text the person will sign** (for example an approval's
    `--reason`) states facts only: what was reviewed, what passed, on which
    commit. No inferred judgements.
@@ -46,6 +50,12 @@ run.
 6. **Disagreements first:** where a reviewer or judge disagrees with the
    pick, say so before the person merges. The person catches policy and
    product problems; hidden technical defects are the agents' job.
+   (Amended 2026-12-13, Mark's decision on jig #10, option C: a merge judge
+   sealed until the person's call can't be reported before the approval,
+   so the gated line checks it: after the approval succeeds, the line reads
+   the revealed verdict on the current hand-off and merges only if it is
+   MERGE; otherwise it stops before merging, says why, and the next message
+   gives the judge's view.)
 7. **Claims are evidence:** only what was observed, with failures reported
    as failures. Dates are written YYYY-MM-DD.
 
