@@ -23,7 +23,7 @@ JUDGE_PR = {
     "body": "PR body with `evidence`\nSecond line.",
     "comments": [{"author": {"login": "mark"}, "body": "PR comment: check the evidence."}],
     "reviews": [{"author": {"login": "reviewer"}, "body": "PR review: verified.", "state": "APPROVED"}],
-    "headRefName": "reset-test-task", "headRefOid": "a" * 40,
+    "headRefName": "test-task", "headRefOid": "a" * 40,
     "baseRefName": "main", "baseRefOid": "b" * 40,
 }
 

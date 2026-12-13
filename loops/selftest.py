@@ -20,7 +20,53 @@ SOURCE = Path(__file__).resolve().parent
 STUB_SOURCE = SOURCE / "selftest_stubs.py"
 
 
+def isolated_env(root):
+    return {**{k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "LOOP_", "STUB_"))},
+            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CEILING_DIRECTORIES": os.pathsep.join((str(root.parent), str(SOURCE.parent))),
+            "XDG_CONFIG_HOME": str(root / "config"), "XDG_CACHE_HOME": str(root / "cache")}
+
+
 class Selftest(unittest.TestCase):
+    def test_fixtures_ignore_callers_git_environment_and_config(self):
+        with tempfile.TemporaryDirectory(prefix="jig-loop-caller-") as tmp:
+            root = Path(tmp)
+            caller = root / "caller"
+            caller.mkdir()
+            env = isolated_env(root)
+            subprocess.run(["git", "init", "-q", "--template=", "-b", "main", str(caller)], env=env, check=True)
+            (caller / "tracked").write_text("Keep the caller's work.\n")
+            subprocess.run(["git", "-C", str(caller), "add", "tracked"], env=env, check=True)
+            subprocess.run(["git", "-C", str(caller), "-c", "user.name=Mark", "-c", "user.email=",
+                            "commit", "-qm", "caller"], env=env, check=True)
+            home = root / "home"
+            home.mkdir()
+            config = "[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = /nonexistent/jig-selftest-signing\n"
+            (home / ".gitconfig").write_text(config)
+            system = root / "system.gitconfig"
+            system.write_text(config)
+            for poison in (
+                {"GIT_DIR": str(caller / ".git"), "GIT_WORK_TREE": str(caller),
+                 "GIT_COMMON_DIR": str(caller / ".git"), "GIT_INDEX_FILE": str(caller / ".git/index"),
+                 "GIT_OBJECT_DIRECTORY": str(caller / ".git/objects"), "GIT_CALLER_SENTINEL": "inherited"},
+                {"HOME": str(home)},
+                {"GIT_CONFIG_SYSTEM": str(system), "GIT_CONFIG_NOSYSTEM": "0"},
+                {"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "commit.gpgsign", "GIT_CONFIG_VALUE_0": "true",
+                 "GIT_CONFIG_KEY_1": "gpg.program", "GIT_CONFIG_VALUE_1": "/nonexistent/jig-selftest-signing"},
+            ):
+                with self.subTest(poison=poison):
+                    baseline = {str(p.relative_to(caller)): p.read_bytes() for p in caller.rglob("*") if p.is_file()}
+                    inherited = {**env, **poison}
+                    if "HOME" in poison:
+                        inherited.pop("GIT_CONFIG_GLOBAL")
+                    result = subprocess.run([sys.executable, "-B", str(SOURCE / "selftest.py"),
+                                             "Selftest.test_leftovers_without_backlog_stop_and_park_before_publishing",
+                                             "Selftest.test_review_context_findings"],
+                                            cwd=caller, env=inherited, capture_output=True, text=True)
+                    after = {str(p.relative_to(caller)): p.read_bytes() for p in caller.rglob("*") if p.is_file()}
+                    self.assertEqual(after, baseline, "fixtures wrote to the caller's repository")
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_repository_must_be_explicit_before_claiming_work(self):
         for repo in (None, "", " \t"):
             with self.subTest(repo=repo):
@@ -28,6 +74,32 @@ class Selftest(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertIn("LOOP_GH_REPO must name the project's owner/repository", result.stderr)
                 self.assertEqual(calls, [], "missing repository must fail before fid, gh or agents run")
+
+    def test_project_branch_and_pr_names(self):
+        tasks = [({"id": "FID-123abc", "spec_md_path": "docs/briefs/2.6.md", "title": "2.6 Usage capture"},
+                  "2.6", "2.6-usage-capture"),
+                 ({"id": "FID-123abc", "spec_md_path": None, "title": "Usage capture"},
+                  "FID-123abc", "FID-123abc-usage-capture")]
+        for task, stem, branch in tasks:
+            with self.subTest(branch=branch):
+                self.assertEqual(loop.task_branch(task), branch)
+        with tempfile.TemporaryDirectory(prefix="jig-loop-names-") as tmp:
+            root = Path(tmp)
+            with mock.patch.dict(os.environ, isolated_env(root), clear=True):
+                loop.run(root, "git", "init", "-q", "--template=", "-b", "main")
+                def commit(subject):
+                    loop.run(root, "git", "-c", "user.name=Mark", "-c", "user.email=",
+                             "commit", "-qm", subject, "--allow-empty")
+                commit("fixture")
+                loop.run(root, "git", "update-ref", "refs/remotes/origin/main", "HEAD")
+                loop.run(root, "git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+                for subject, selected in (("fix: first change", "fix: first change"),
+                                          ("feat(usage): capture", "feat(usage): capture"),
+                                          ("feat: later change", "feat(usage): capture")):
+                    commit(subject)
+                    for task, stem, branch in tasks:
+                        with self.subTest(subject=subject, stem=stem):
+                            self.assertEqual(loop.pr_title(root, task), selected + " (" + stem + ")")
 
     def test_leftovers_without_backlog_stop_and_park_before_publishing(self):
         for epic in (None, "", " \t"):
@@ -98,11 +170,12 @@ class Selftest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(prefix="fid-loop-context-") as tmp:
             root = Path(tmp)
-            isolated = {"XDG_CONFIG_HOME": str(root / "config"), "XDG_CACHE_HOME": str(root / "cache")}
+            isolated = isolated_env(root)
             subprocess.run(["git", "init", "-q", "--template=", "-b", "main", str(root)],
-                           env={**os.environ, **isolated}, check=True)
+                           env=isolated, check=True)
             child = root / "agent.py"
             child.write_text('import os, pathlib, sys\n'
+                             'assert "GIT_CALLER_SENTINEL" not in os.environ\n'
                              'if sys.argv[1:] == ["--version"]: print("stub-agent 1")\n'
                              'else: pathlib.Path(os.environ["LOOP_REPORT"]).write_text(sys.stdin.read())\n')
             for role, stream in (("reviewer", "separate"), ("reviewer", "primary"),
@@ -116,7 +189,7 @@ class Selftest(unittest.TestCase):
                     env = {"LOOP_" + role.upper() + "_COMMAND": shlex.join([sys.executable, str(child)]),
                            "LOOP_" + role.upper() + "_USAGE": "none", **isolated}
                     original_work = json.dumps(work)
-                    with mock.patch.object(loop, "fid", side_effect=fid_reply), mock.patch.object(loop, "run", side_effect=run_reply), mock.patch.dict(os.environ, env):
+                    with mock.patch.object(loop, "fid", side_effect=fid_reply), mock.patch.object(loop, "run", side_effect=run_reply), mock.patch.dict(os.environ, env, clear=True):
                         context = loop.agent(root, role, "agent:test", "openai/test", work, output)
                     saved = json.loads((output / "context.json").read_text())
                     prompt = (output / "prompt.md").read_text()
@@ -143,6 +216,8 @@ class Selftest(unittest.TestCase):
                         self.assertEqual(saved["pr"], JUDGE_PR)
                     else:
                         self.assertNotIn("pr", saved)
+                    if role == "reviewer":
+                        self.assert_reviewer_guidance(prompt)
 
     def test_retryable_refusals(self):
         failure = {"contract_version":"fid-cli.v2", "operation":"task.start", "ok":False,
@@ -226,9 +301,21 @@ class Selftest(unittest.TestCase):
                 self.assertIn(instruction, prompt)
 
     def test_reviewer_markdown_guidance(self):
-        prompt = " ".join((SOURCE / "prompts/reviewer.md").read_text().split())
+        self.assert_reviewer_guidance((SOURCE / "prompts/reviewer.md").read_text())
+
+    def assert_reviewer_guidance(self, prompt):
+        prompt = " ".join(prompt.split())
         for instruction in ("GitHub Markdown", "in every text field", "commands, file paths, test names, flags, identifiers and literal output",
-                            "`backticks`", "short Markdown list", "one command per item with its result", "concise evidence"):
+                            "`backticks`", "short Markdown list", "one command per item with its result", "concise evidence",
+                            ".codex/agents/reviewer.toml", ".claude/agents/reviewer.md",
+                            ".agents/skills/review-<profile>/SKILL.md", "code uses review-code",
+                            "test-adequacy uses review-test-adequacy",
+                            "This prompt's fid JSON output replaces the reviewer's final Markdown format.",
+                            "The loop supplies no PR description.",
+                            "The task's acceptance criteria and the approved brief state the claim",
+                            "the task's recorded check results are the verification evidence",
+                            "Use LOOP_MODEL from the loop's settings for the model attribution.",
+                            "A missing PR body is not a finding in this loop."):
             with self.subTest(instruction=instruction):
                 self.assertIn(instruction, prompt)
 
@@ -293,16 +380,14 @@ class Selftest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="fid-loop-selftest-") as tmp:
             root = Path(tmp) / "build"
             root.mkdir()
-            git_env = {**{k: v for k, v in os.environ.items() if not k.startswith(("LOOP_", "STUB_"))},
-                       "XDG_CONFIG_HOME": str(root / "config"), "XDG_CACHE_HOME": str(root / "cache"),
-                       "GIT_CEILING_DIRECTORIES": os.pathsep.join((tmp, str(SOURCE.parent)))}
+            git_env = isolated_env(root)
             subprocess.run(["git", "init", "-q", "--template=", "-b", "main", str(root)], env=git_env, check=True)
             subprocess.run(["git", "-C", str(root), "-c", "user.name=Mark", "-c", "user.email=",
                             "commit", "-qm", "fixture", "--allow-empty"], env=git_env, check=True)
             subprocess.run(["git", "-C", str(root), "update-ref", "refs/remotes/origin/main", "HEAD"], env=git_env, check=True)
             subprocess.run(["git", "-C", str(root), "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"], env=git_env, check=True)
             if scenario in ANSWER_SCENARIOS:
-                subprocess.run(["git", "-C", str(root), "switch", "-qc", "reset-test-task"], env=git_env, check=True)
+                subprocess.run(["git", "-C", str(root), "switch", "-qc", "test-task"], env=git_env, check=True)
             bin_dir = root / ".git" / "stubs"
             bin_dir.mkdir()
             if scenario in HEARTBEAT_SCENARIOS:
@@ -492,8 +577,16 @@ class Selftest(unittest.TestCase):
         self.assertNotIn("agent-completed", events)
 
     def test_agent_waits_for_in_flight_heartbeat_before_usage(self):
+        for exit_code in (42, 0):
+            with self.subTest(exit_code=exit_code):
+                self.assert_agent_waits_for_renewal(exit_code)
+
+    def test_failed_renewal_after_successful_agent_blocks_publishing(self):
+        self.assert_agent_waits_for_renewal(0, renewal_fails=True)
+
+    def assert_agent_waits_for_renewal(self, exit_code, renewal_fails=False):
         renewing, release, finished = threading.Event(), threading.Event(), threading.Event()
-        workers, observations = [], []
+        workers, observations, publishing = [], [], []
         real_thread = threading.Thread
 
         class HeldRenewal(real_thread):
@@ -508,8 +601,17 @@ class Selftest(unittest.TestCase):
                 super().join()
 
         def fid_reply(cwd, command, *args):
+            if command == "next":
+                return work
+            if command == "done":
+                return {"outcomes": []}
+            if command == "status":
+                return {"needs_you": []}
+            if command == "start":
+                return {}
             if command == "show":
-                return {"issue": {"id": "FID-123abc", "spec_md_path": None}}
+                return {"issue": {"id": "FID-123abc", "spec_md_path": None, "title": "Test task"},
+                        "checks": [{"name": "test", "required": True, "satisfied": True}]}
             if command == "review":
                 return {"rounds": []}
             if command == "heartbeat":
@@ -517,38 +619,66 @@ class Selftest(unittest.TestCase):
                     renewing.set()
                     release.wait()
                     finished.set()
+                    if renewal_fails:
+                        raise RuntimeError("hold-not-current after agent exit")
                 return {"heartbeat_interval_seconds": 0}
             if command == "usage":
                 observations.append(finished.is_set())
                 return {}
+            if command == "handoff":
+                publishing.append(command)
             raise AssertionError(command)
 
-        child = mock.Mock(pid=1, returncode=42)
+        def run_reply(cwd, *args):
+            if args[:2] == ("git", "push") or args[0] == "gh":
+                publishing.append(args)
+                raise AssertionError("publishing began")
+            if args[:3] == ("git", "status", "--porcelain"):
+                return ""
+            if args[:3] == ("git", "branch", "--show-current"):
+                return "FID-123abc-test-task"
+            if args[:3] == ("git", "symbolic-ref", "refs/remotes/origin/HEAD"):
+                return "refs/remotes/origin/main"
+            return tmp
+
+        child = mock.Mock(pid=1, returncode=exit_code)
         def exited_agent():
             renewing.wait()
-            return 42
+            return exit_code
         child.poll.side_effect = exited_agent
+        def launch_agent(*args, **kwargs):
+            Path(kwargs["env"]["LOOP_REPORT"]).write_text("Report\n")
+            return child
         with tempfile.TemporaryDirectory(prefix="fid-loop-join-") as tmp:
             root = Path(tmp)
-            env = {"XDG_CONFIG_HOME": str(root / "config")}
-            work = {"task": {"id": "FID-123abc"}, "hold": {"id": "HLD-123abc"}}
+            env = isolated_env(root)
+            work = {"kind": "new", "task": {"id": "FID-123abc"}, "hold": {"id": "HLD-123abc"}}
             try:
-                with mock.patch.dict(os.environ, env), \
+                with mock.patch.dict(os.environ, env, clear=True), \
+                     mock.patch.object(loop, "REPO", "test/project"), \
+                     mock.patch.object(loop, "ACTIVE", None), \
                      mock.patch.object(loop, "fid", side_effect=fid_reply), \
-                     mock.patch.object(loop, "run", return_value=tmp), \
+                     mock.patch.object(loop, "run", side_effect=run_reply), \
                      mock.patch.object(loop, "agent_settings", return_value=(["stub-agent"], "codex")), \
                      mock.patch.object(loop.sp, "run", return_value=subprocess.CompletedProcess([], 0, "stub 1", "")), \
-                     mock.patch.object(loop.sp, "Popen", return_value=child), \
+                     mock.patch.object(loop.sp, "Popen", side_effect=launch_agent), \
                      mock.patch.object(loop.os, "killpg"), \
                      mock.patch.object(loop.threading, "Thread", HeldRenewal), \
                      contextlib.redirect_stdout(io.StringIO()):
-                    with self.assertRaisesRegex(RuntimeError, "agent failed"):
+                    if renewal_fails:
+                        with self.assertRaisesRegex(RuntimeError, "hold-not-current after agent exit"):
+                            loop.main()
+                    elif exit_code:
+                        with self.assertRaisesRegex(RuntimeError, "agent failed"):
+                            loop.agent(root, "builder", "agent:test", "openai/test", work, root)
+                    else:
                         loop.agent(root, "builder", "agent:test", "openai/test", work, root)
             finally:
                 release.set()
                 for worker in workers:
                     real_thread.join(worker)
         self.assertEqual(observations, [True], "usage was recorded before the renewal finished")
+        self.assertEqual(publishing, [], "a failed renewal must stop before publishing")
 
     def test_scenario_survives_scheduler_pause(self):
         # Model the harness losing CPU for a minute between subprocess polls.

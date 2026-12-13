@@ -26,6 +26,8 @@ Run `sh loops/selftest.sh` (or `python3 loops/selftest.py`) from the project
 root. The self-test needs only Python, git and POSIX sh; fid, gh and agents
 are stubs, and Go and network services are not needed. Source commits,
 licences and differences from fid are in [SOURCES.md](SOURCES.md).
+Fixtures and their children drop inherited `GIT_*` settings and ignore
+global and system git configuration, including signing settings.
 
 The self-test launches small stubs from `selftest_stubs.py`, so each fid,
 gh or agent call avoids importing the test framework. Heartbeat scenarios
@@ -89,9 +91,9 @@ A run proceeds as follows:
    claim other work in the build worktree as the builder. `LOOP_EPIC` scopes
    all selections. fid keeps a handed-off task in its build worktree for
    rework, so the second worktree is necessary.
-3. For `new`, start the task and create `reset-<brief stem, else fid ID>-<title
+3. For `new`, start the task and create `<brief stem, else fid ID>-<title
    slug>` from `origin/HEAD`, dropping a leading stem from the title before
-   making the slug (`2.6 Usage capture` becomes `reset-2.6-usage-capture`).
+   making the slug (`2.6 Usage capture` becomes `2.6-usage-capture`).
    For `resume`, continue the kept work. For
    `rework` caused by `default-conflict`, merge the declared default ref
    first; the fixer resolves any merge conflicts. Pass the task's ID, title,
@@ -99,7 +101,8 @@ A run proceeds as follows:
    earlier findings from `review list`, the answer and rework allowance.
 4. Run a fresh builder/fixer agent. Send an initial heartbeat, then renew at
    `heartbeat_interval_seconds` in a thread while the agent runs. A stale
-   heartbeat terminates the agent process group and stops loudly. Give Codex
+   heartbeat terminates the agent process group and stops loudly. A renewal
+   failure reported as the agent exits also stops before publishing. Give Codex
    writable roots for the worktree git directory, the common git directory
    (shared objects/refs), and this session's output directory. An agent must
    commit its changes and write a report with a `What to read first:` line
@@ -149,7 +152,7 @@ A run proceeds as follows:
    a draft PR with the report as its body (or reuse the branch's open PR),
    and hand off. A new PR's title uses the oldest `feat` commit subject in
    `origin/<default>..HEAD`, or the oldest commit subject when there is no
-   `feat`, plus ` (RESET <brief stem, else fid ID>)`. Reused PRs keep their
+   `feat`, plus ` (<brief stem, else fid ID>)`. Reused PRs keep their
    title and get the latest report as their body. Builds must
    use a task branch. Keep that branch across the agent session and check it
    again immediately before pushing; main, the default branch, a detached

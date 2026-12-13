@@ -20,21 +20,24 @@ also includes the later kit decisions.
 | `loop.py` | Read `contract.json` beside the script instead of fid's adjacent documentation. This keeps the same required fields and kinds without requiring fid's checkout or docs in every project. `fid-cli.v2` startup and reply guards are unchanged. |
 | `loop.py` | Remove the `LOOP_GH_REPO` default and require a nonblank explicit repository before any fid call. A project can obtain it with `gh repo view`; no repository is guessed. |
 | `loop.py` | Remove the `LOOP_BACKLOG_EPIC` default. The existing blank-setting refusal now also handles an unset setting, only when a report has leftovers. Filing, stable keys, answers, parking and backup otherwise stay the same. |
+| `loop.py` | Check renewal errors again after joining the heartbeat thread. A successful agent followed by a failed in-flight renewal stops before publishing. This deliberately differs from fid's copy; its corresponding fix is tracked as `FID-154af8`. |
+| `loop.py` | Use `<stem>-<slug>` task branches and PR title suffixes ` (<stem>)`. Drop fid's `reset-` prefix and `RESET` label so other projects need no RESET item. Subject selection and reuse of existing PR titles are unchanged. |
 | `prompts/builder.md` | Point to the installed `build` skill for reading, scope, testing, committing, decision escalation and reporting. Remove fid's Go commands and package bans; the project's AGENTS.md owns its commands. Retain loop-specific check/hold/retry syntax, failed-check exits, answers, ledger isolation, parking, report path, lane/rollback and leftover ingestion rules. |
-| `prompts/reviewer.md` | Name the installed jig reviewer and `review-code` / `review-test-adequacy` profiles. Keep fid's JSON as the output instead of the reviewer's Markdown format. Replace fid-specific full-suite examples with the same general prohibition; focused tests and overlay probes remain. |
+| `prompts/reviewer.md` | Name the installed jig reviewer and `review-code` / `review-test-adequacy` profiles. Keep fid's JSON as the output instead of the reviewer's Markdown format. Explain the supplied inputs: acceptance criteria and brief state the claim, recorded checks provide verification, and loop settings provide the model. No PR description is supplied, so a missing body is not a finding. Replace fid-specific full-suite examples with the same general prohibition; focused tests and overlay probes remain. |
 | `README.md` | Describe installation and prerequisites for any fid project, explicit project settings, the bundled declaration and fid's contract authority. Replace fid-only documentation/build targets and live-checkout wording with project instructions. All runtime settings and the inherited workflow remain documented. |
-| `selftest.py` | Add startup repository and process-level missing-backlog guards. Update prompt expectations to the build pointer instead of the removed Go commands. Isolate inherited `LOOP_*` / `STUB_*` settings and XDG cache state. Use Mark's name and an empty fixture git email, with no address. Replace the Go-watchdog comment with the caller/project check. |
+| `selftest.py` | Add startup repository and process-level missing-backlog guards. Update builder expectations to the build pointer. Check installed reviewer paths, profile mapping, JSON output and input handling in both delivered review streams. Share one isolated environment across all git fixtures and children: drop inherited `GIT_*`, `LOOP_*` and `STUB_*` settings; ignore global/system git config, including signing; isolate XDG state. A regression snapshots a disposable caller repository under inherited git routing and signing settings. fid's corresponding isolation fix is tracked as `FID-c01db1`. Extend the synchronisation test to successful agents and failed renewals, driving the publishing boundary. Test generic branch/PR names with real git history. Use Mark's name and an empty fixture git email; generalise the watchdog comment. |
 | `selftest_leftovers.py` | Replace the old default-backlog assertion with refusal-before-filing when unset, as the brief requires. Keep explicit-backlog filing/retry tests and both invalid-configuration and empty-report coverage. |
-| `selftest_stubs.py` | Add only a builder-leftovers scenario, with a satisfied check and normal heartbeat, so the real loop reaches the missing-backlog guard and exercises interruption handling. |
+| `selftest_stubs.py` | Add a builder-leftovers scenario, with a satisfied check and normal heartbeat, so the real loop reaches the missing-backlog guard and exercises interruption handling. Use a generic branch name in the PR snapshot fixture. |
 | `contract.json` | Add the exact fid-owned JSON block, without changing or extending the contract. |
 | `.gitignore` | Ignore Python's generated `__pycache__/` so direct self-test runs leave no untracked bytecode. |
 | `SOURCES.md` | Add provenance, this difference list and the MIT notice so copies retain their source and licence. |
 
 `prompts/judge.md` and `selftest.sh` are byte-for-byte copies, including
 their file modes. No Go test files are copied: fid's policy tests and
-integration journeys stay in fid. Branch/PR naming, role/model defaults,
-one reviewer command for both streams, fid calls and lifecycle are retained
-apart from the two settings above. No dependency was added.
+integration journeys stay in fid. Role/model defaults, one reviewer command
+for both streams, and fid calls are retained. Runtime differences are the
+contract-file wiring, repository/backlog settings, generic branch/PR names
+and the post-join renewal guard above. No dependency was added.
 
 ## Use
 

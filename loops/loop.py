@@ -66,13 +66,13 @@ def task_stem(task):
 def task_branch(task):
     stem = task_stem(task)
     title = task["title"].removeprefix(stem)
-    return "reset-" + stem + "-" + re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+    return stem + "-" + re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
 def pr_title(cwd, task):
     base = run(cwd, "git", "symbolic-ref", "refs/remotes/origin/HEAD")
     subjects = run(cwd, "git", "log", "--reverse", "--format=%s", base + "..HEAD").splitlines()
     if not subjects: raise RuntimeError("PR title requires a commit on the task branch")
     subject = next((s for s in subjects if re.match(r"^feat(?:\([^)]+\))?!?:", s)), subjects[0])
-    return subject + " (RESET " + task_stem(task) + ")"
+    return subject + " (" + task_stem(task) + ")"
 def print_pending(cwd):
     status = fid(cwd, "status")
     for warning in status.get("warnings", []):
@@ -262,6 +262,8 @@ def agent(cwd, role, actor, model, work, output):
                     os.killpg(child.pid, signal.SIGKILL)
                 child.wait()
                 thread.join()
+            if errors:
+                raise RuntimeError(f"agent failed: {errors}; see {output / 'agent.stderr'}")
     finally:
         if usage_format != "none":
             try:
