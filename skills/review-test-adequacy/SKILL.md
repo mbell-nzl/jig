@@ -6,10 +6,7 @@ disable-model-invocation: true
 
 # Test-adequacy review profile
 
-**The question.** Would these tests fail if the change were wrong? Tests are
-adequate when every behaviour the change claims has a test that fails without
-it, and nothing the change touches has lost coverage. Green tests that would
-also pass on broken code are not evidence.
+**The question.** Would these tests fail if the change were wrong?
 
 This profile covers every behaviour change in production code and every
 changed test or test-data file, in every lane.
@@ -17,32 +14,27 @@ changed test or test-data file, in every lane.
 Read the tests before the implementation. They show what the author thinks
 the change does.
 
+Then read [build's Testing section](../build/SKILL.md#testing), the shared
+rules for coverage and test quality. Apply those rules to the changed tests
+and check that nothing the change touches has lost coverage. The checks below
+add what is specific to reviewing.
+
 ## 1. A test for every claim
 
 For each behaviour the change claims, name the test that pins it, by file and
 test name. Claims come from the "done when", each item in the PR description,
 and each new branch, refusal, error and output in the diff.
 
-- A claimed behaviour with no test is a finding.
-- The test works at the level of the claim. A claim about the system needs a
-  test that drives the system. "The command refuses to run without a config
-  file" needs a test that runs the command, through the CLI or its
-  integration harness, in a directory with no config file. A unit test of the
-  config loader doesn't prove it.
-- Wiring or configuration with no behaviour of its own doesn't need a test of
-  its own. The behaviour it enables does.
+A missing test or one at the wrong level is a finding under build's rules.
+For example, "the command refuses to run without a config file" needs a test
+that runs the command in a directory with no config file. A unit test of the
+config loader doesn't prove it.
 
 ## 2. Both sides of every condition
 
-For each condition, refusal, flag or guard the change adds or alters, there
-are tests for the state that triggers it and for the state that doesn't. A
-refusal never shown to allow, or a feature never shown to stay off, has
-positive-only evidence. That's a finding.
-
-Then look at the cases around it: error paths, empty or missing input,
-boundaries, a first run against existing state, and concurrent use where the
-change touches shared state. Judge by risk. Not every function needs every
-case.
+Apply build's two-sided coverage rule to each added or altered condition.
+Positive-only evidence is a finding. Name the missing state and judge gaps
+in surrounding cases by risk.
 
 ## 3. Probe: would a test fail?
 
@@ -72,35 +64,22 @@ judgement is unproven.
 
 ## 4. Assertions on what can be observed
 
-- Tests assert what a caller or user can observe: output, exit status,
-  returned errors, files and stored state. Not private functions, internal
-  call order or how often a mock was called.
-- Assertions are specific: the exact error, value or state. "No error" or
-  "not nil" alone doesn't pin a behaviour.
-- Fakes and mocks only at system boundaries: network, clock, external
-  services. Prefer the real thing where it's cheap, such as a git repo or a
-  database file in a temp dir.
-- A changed golden file needs its diff explained. Regenerating golden output
-  without reading it hides regressions.
+Apply build's assertion and mock rules. For a finding, name the broken
+behaviour a loose assertion would miss, the internal detail a test depends
+on, or the real dependency contract a double contradicts. Check that the PR
+explains changed golden output.
 
 ## 5. No weakened tests
 
-A deleted test, a removed table row, a looser assertion, a new skip, a wider
-tolerance or rewritten golden output must be explained in the PR description.
-Unexplained weakening is a major finding. A test changed to match a behaviour
-change the PR claims is fine; say which claim it matches.
+Apply build's rule for changed expectations to the test diff and PR
+description. Unexplained weakening is a major finding. For an intentional
+behaviour change, name the PR claim that justifies the changed test.
 
 ## 6. Tests that can be trusted
 
-- Deterministic: no sleeps for synchronisation, and no dependence on the
-  clock, map or test order, the network, or the developer's machine (home
-  directory, global git config, files left from an earlier run).
-- Independent: each test sets up its own state, such as a temp dir, and
-  shares no mutable state with others. Tests run in parallel where the project
-  says they should.
-- Names read as a statement of the behaviour.
-- A test that can never fail (it asserts a constant, or tests the mock) is a
-  finding.
+Apply build's isolation, determinism and naming rules. Name the state or
+timing dependence in a finding. A test that cannot fail standing in for a
+claim is a finding, even when it passes every run.
 
 ## Severity guide
 

@@ -10,6 +10,8 @@ changed and why (fid decisions record, D14). Mark owns this profile.
 | 1 | V1 QA Reviewer prompt: `fid/project-docs/agents/qa-reviewer.md` in `mbell-nzl/v1-workflow-archive` | fid tag `v1-workflow-final` | MIT, Mark Bell (fid) |
 | 2 | Addy Osmani, [agent-skills](https://github.com/addyosmani/agent-skills): `skills/code-review-and-quality/SKILL.md` and `agents/test-engineer.md` | [`8bfcc1f`](https://github.com/addyosmani/agent-skills/tree/8bfcc1f9916f2eea55494d8c1fa7f4bde867dd9e), 31 October 2026 | MIT, Addy Osmani (notice below) |
 | 3 | fid's `AGENTS.md`, `RESET.md`, ADR-0013 and decisions record (D14) | fid `main`, 1 November 2026 | MIT, Mark Bell (fid) |
+| 4 | jig's `AGENTS.md`, `docs/briefs/build.md` and `docs/plan/v0.1.0.md` | `f01a16c3b6eb29c549ae25afbb37b8af5a2a8fd4` | MIT, Mark Bell |
+| 5 | fid's `docs/reset/2026-12-13-jig-skills-review.md`, decision 2 and its evidence | `226f8f495b818038d9528c1e3423fde2f4fb74e0` | MIT, Mark Bell |
 
 Mark approved reading source 1 and nothing else from the V1 archive.
 
@@ -25,6 +27,13 @@ Mark approved reading source 1 and nothing else from the V1 archive.
 | §5 No weakened tests | 3, `AGENTS.md` ("Never delete or weaken a test to get green") | New in review form. |
 | §6 Tests that can be trusted | 2, `agents/test-engineer.md` (independent tests, names that read as specifications, "a test that never fails is as useless as a test that always fails") | Added determinism and machine-state checks. |
 | Severity guide | 1, 2 | Mapped onto the reviewer's three labels. Missing evidence for a claimed behaviour is major; incomplete coverage of lower-risk cases is minor. |
+| Shared testing rules (2026-12-13) | 4, 5 | Moved the general testing rules into `../build/SKILL.md#testing` and made this profile read that file. Kept the review-specific claim-to-test map, coverage findings, independent one-to-three probes (including undoing a bug fix), weakening assessment and severity. The original derivations in the rows above still apply; build retains the inherited MIT notice too. |
+
+## Use
+
+- No new real project use recorded for this ownership change. The author's
+  walkthroughs are in the build item's PR description; fresh independent
+  reviews and kauri use remain separate from those walkthroughs.
 
 ## Notice
 
