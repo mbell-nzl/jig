@@ -41,8 +41,14 @@ the brief for each item in it.
    words a person would type. It is always in context, so every word earns
    its place.
 4. **Invocation.** Only `plan-work`, `build` and `diagnose` may trigger on
-   their own. Every other skill sets `disable-model-invocation: true` and
-   runs when Mark, another skill or a prompt names it.
+   their own. Every other skill runs when named and sets Claude Code's
+   `disable-model-invocation: true` in its frontmatter, plus Codex's
+   `agents/openai.yaml` in its folder containing only:
+
+   ```yaml
+   policy:
+     allow_implicit_invocation: false
+   ```
 5. **Steps end on a completion criterion** the agent can check. State the
    behaviour you want; a prohibition earns its place only as a hard
    guardrail, paired with what to do instead.
