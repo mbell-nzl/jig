@@ -19,10 +19,10 @@ above when read on 2026-12-13.
 | Part | From | Taken and changed |
 |---|---|---|
 | The nine checks | 1 | Turned the brief's requirements and kit conventions into review questions with a passage to quote and a concrete fix. Added real-task provenance from convention 10. Syntax and other mechanical checks stay outside the profile. |
-| Profile shape | 2 | Used a short description and numbered review areas. The reviewer still owns procedure, severity, verdict and output. No code-health standard, testing rules or upstream wording from those profiles was copied. |
+| Profile shape and severity guide | 2 | Used a short description, numbered review areas and a guide mapping skill findings to the reviewer's existing labels. The reviewer still owns procedure, severity, verdict and output. No code-health standard, testing rules or upstream wording from those profiles was copied. |
 | Steps, pointers, sentence pruning and rule ownership | 3 | Adapted completion criteria, information hierarchy, context pointers, no-ops, negation and single-source guidance into checks. Used plain words rather than the source's theory. Shared prerequisites stay visible; only conditional detail moves out. Kept jig's named-profile loading rather than the source's human-only interpretation of disabled invocation. |
 | Description check | 4 | Consulted for the description's role in selecting a skill. No text or code copied. Used jig's explicit invocation convention rather than the source's advice to encourage automatic triggering. |
-| fid boundary, shared rules and rollout | 5 | Used decisions 1, 2, 9 and 10: a complete core without fid, one home for testing rules, real-task records after release, and names and descriptions that route correctly. The profile adds no fid procedure. |
+| fid boundary, shared rules and rollout | 5 | Used decisions 1, 2, 7, 9 and 10: a complete core without fid, one home for testing rules, skill fixes in jig, real-task records after release, and names and descriptions that route correctly. The profile adds no fid procedure. |
 
 The adapted writing guidance retains its MIT notice below. Anthropic was
 consulted for an idea, without copying its expression or implementation.
@@ -34,8 +34,9 @@ consulted for an idea, without copying its expression or implementation.
   `fb3358980f27f2f648612e4baa272f901d07444c`, treating it as a new skill.
   Findings and limits are in this item's PR description. This was an author
   trial, not an independent review or a real project task.
-- No real project task yet. Record the first kauri use here, as decision 9
-  requires before rollout beyond kauri.
+- No real project task yet. Record the first review in jig of a kit skill
+  change arising from kauri's work, as decision 9 requires before rollout
+  beyond kauri.
 
 ## Notice
 

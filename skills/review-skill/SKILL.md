@@ -1,13 +1,14 @@
 ---
 name: review-skill
-description: Review a PR adding or changing a skill against its brief and jig's conventions. Use when named as the jig reviewer's skill profile; not for writing skills or reviewing production code.
+description: Review a PR in jig adding or changing a kit skill against jig's conventions and its brief, if any. Use when named as the jig reviewer's skill profile; not for writing skills or reviewing production code.
 disable-model-invocation: true
 ---
 
 # Skill review profile
 
-Read the skill's brief and jig's [kit conventions](../../AGENTS.md#writing-a-kit-skill),
-then the skill and its supporting files. Apply every check below. For a missing
+Review a PR in jig adding or changing a kit skill. Read its brief, if any,
+and jig's [kit conventions](../../AGENTS.md#writing-a-kit-skill), then the
+skill and its supporting files. Apply every check below. For a missing
 passage, quote the unmet requirement and name where the passage belongs.
 
 ## 1. The brief
@@ -16,12 +17,15 @@ Match every decision and scope limit to what the skill tells an agent to do.
 Quote the unmet decision and, where present, the conflicting or extra
 instruction. Propose the missing behaviour, correction or cut that brings it
 within the brief.
+With no brief, judge against the task and its "done when", and say that
+conformance to a brief was not checked.
 
 ## 2. Without fid
 
-Read the skill with "With fid" removed. Quote any remaining dependency on
-fid, or a reference that now breaks. Move fid's steps into that section and
-make the core complete with git, the project's commands and the harness.
+Read the skill with "With fid" removed. Quote any requirement beyond git,
+the project's commands and the harness, or a reference that now breaks.
+Remove the extra requirement or use a project command. Move fid's steps
+into "With fid" and make the core complete without that section.
 
 ## 3. Description and invocation
 
@@ -47,7 +51,8 @@ with what the agent should do instead.
 
 ## 6. One home per rule
 
-Quote the repeated rule and the passage in the kit skill that owns it.
+Quote the repeated rule and the owning passage in a kit skill, the
+reviewer's `AGENT.md` or jig's `AGENTS.md`.
 Replace the copy with a pointer to that owner, saying when to read it.
 
 ## 7. People decide
@@ -70,3 +75,18 @@ entry missing a commit, licence, what was taken, what changed and why, or a
 required notice; supply it. Quote incompatible terms and propose a
 compatible replacement. Name missing real-task records; distinguish a trial
 from real use. An untried skill can say so.
+
+## Severity guide
+
+- **major (blocks merge)**: an unmet or contradicted brief decision or task
+  requirement; scope the brief or task doesn't allow; a core that needs
+  anything beyond git, the project's commands and the harness; an invocation
+  setting or name that breaks convention 4 or 8; an instruction for an agent
+  to approve, merge, waive a check, push to `main` or delete outside its task;
+  a missing licence, incompatible terms or a missing required notice.
+- **minor (fix or answer)**: an unclear description; a step without a
+  checkable end; conditional detail without a pointer or a hidden
+  prerequisite; a no-op or prohibition without a positive target; a repeated
+  rule; hard wording or length; a source record missing a commit, what was
+  taken, what changed or why; a missing real-task record.
+- **nit (optional)**: wording the conventions don't settle.
