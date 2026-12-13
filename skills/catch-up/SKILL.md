@@ -61,11 +61,12 @@ In this order:
 Give every item in full, however long the message gets.
 
 Finding hidden technical defects is the reviewers' job, not the person's:
-say what the reviewers found and whether each finding is fixed.
+say whether every review finding is fixed, and name only those still open,
+answered rather than fixed, or that changed behaviour.
 
-Every line about an open PR the person merges ends with "not ready: <what's
-left>" or "Ready for you to merge: #N". Write the second only when nothing
-but the person's own steps is left.
+Every status line about an open PR the person merges ends with "not ready:
+<what's left>" or "Ready for you to merge: #N". Write the second only when
+nothing but the person's own steps is left.
 
 ### Commands
 
@@ -76,16 +77,21 @@ commit that was reviewed where the host allows it (on GitHub,
 `gh pr merge <n> --match-head-commit <sha>`, with the project's merge
 method).
 
-When an approval and a merge go together, give one line that merges only if
-the approval printed its success line:
+When an approval and a merge go together, give one line that merges only
+if the approval printed its documented success line and, where a merge
+judge's verdict is sealed until the approval, that verdict on the version
+being merged says merge. Otherwise the line stops before merging and says
+why. If it stops on the judge, open your next message with the judge's view.
 
 ```sh
-<approval command> | grep '<its success line>' && <merge command>
+<approval command> | grep '^<its success line>' && <judge check> && <merge command>
 ```
 
-An approval cancelled at its prompt can still exit 0, so plain `&&` doesn't
-gate the merge. `grep` reads only standard output, so check the success line
-goes there.
+Match the success line exactly from its start, its fixed text taken literally,
+not as a substring, so "Not approved" can't pass. Leave out `-q`, so the
+person sees it. `grep` reads only standard output, so check the line goes
+there. An approval cancelled at its prompt can still exit 0, so plain `&&`
+doesn't gate the merge. Leave out the judge check where there is no judge.
 
 Reason text the person will sign, such as an approval's reason, states facts
 only: what was reviewed, what passed, on which commit. Ask about any doubt
@@ -109,14 +115,16 @@ Send when each of these holds:
 - Name tasks, review rounds, hand-offs, questions and decisions by their fid
   IDs.
 - Give the person's fid commands with their actor and a facts-only reason.
-  `fid approve` prints `✓ Approved <task> · decision <id>`, so its gated
-  line is:
+  `fid approve` prints only `✓ Approved <task> · decision <id>` to standard
+  output, and `fid show <task> --json` gives the current hand-off as
+  `.result.handoff.id`. When `fid show <task>` lists a merge judge round
+  for the current hand-off, the gated line is:
 
   ```sh
-  fid approve <task> --actor human:<name> --reason '<facts>' | grep 'Approved <task>' && gh pr merge <n> --merge --match-head-commit <sha>
+  fid approve <task> --actor human:<name> --reason '<facts>' | grep '^✓ Approved <task> · ' && fid show <task> --json | jq '.result as $r | ([($r.judge_rounds // [])[] | select(.handoff_id == $r.handoff.id)] | last | .verdict // "") as $v | if $v == "MERGE" then empty else ("Not merged: the merge judge on this hand-off says \(if $v == "" then "nothing yet (sealed or missing)" else $v end).\n" | halt_error(1)) end' && gh pr merge <n> --repo <owner/repo> <merge method> --match-head-commit <sha>
   ```
 
-  The others:
+  With no judge round, leave out the `fid show … | jq …` step. The others:
 
   ```sh
   fid epic approve <epic> --actor human:<name> --reason '<facts>'
@@ -125,12 +133,14 @@ Send when each of these holds:
   ```
 
 - A merge judge's verdict stays sealed until the person's first call on the
-  hand-off, so it can't come before their approval. Say that it's sealed.
-  After they approve, read it with `fid show <task>` and open your next
-  message with any disagreement.
+  hand-off: an approval, a `fid hold` or an observed merge. Say that it's
+  sealed and that the gated line checks it. Once the line has run, read the
+  verdict with `fid show <task>` for your next message.
 - When the person settles a design call that answers a parked question,
-  give the line that records it, with their answer as the text:
+  give the line that records it. Write the chosen option out in full, for
+  example 'Warn, and record the expense' rather than 'A', so it reads
+  without the report. The `--` lets an answer start with a dash:
 
   ```sh
-  fid answer <task> '<their answer>' --actor human:<name>
+  fid answer --actor human:<name> -- <task> '<their answer>'
   ```

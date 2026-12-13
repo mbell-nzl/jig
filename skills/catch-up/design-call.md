@@ -4,8 +4,8 @@ Read this when a report brings the person a design decision: how something
 should behave or be built, rather than an approval or a merge.
 
 Bring one design call per message. Name any others waiting in one line, and
-bring the most foundational first. Label its two parts, so the person sees
-which one needs them:
+bring the most foundational first. Write it in four parts, and label the
+first two, so the person sees which one needs them:
 
 1. **Information:** how the thing works today, in plain words, and why a
    call is needed. Assume the person doesn't remember the details.
