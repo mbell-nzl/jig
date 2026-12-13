@@ -1,8 +1,8 @@
 ---
 name: own-words
 description: >-
-  Check understanding when named: restate the person's goal or explain your
-  last message more simply. Not for a progress report.
+  Check we understand each other: restate my goal, or with `last`, say your
+  last message again in plain words. Not for a progress report.
 disable-model-invocation: true
 ---
 
@@ -13,9 +13,11 @@ re-pitch your own last message to the person.
 
 ## The person's goal
 
-In a few sentences, ask whether you have their goal and the problem they
-are solving right, using your own words. Put anything you are unsure of as
-a question. End by asking what you got wrong, then wait for their reply.
+In a few sentences of your own words, say what you think their goal is and
+what problem they are solving.
+
+In a conversation, put anything you are unsure of as a question. End by
+asking what you got wrong, then wait for their reply.
 
 ## Your last message
 
