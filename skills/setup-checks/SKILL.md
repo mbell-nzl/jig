@@ -76,19 +76,9 @@ thresholds work on both sides. Undo each trial change exactly; confirm
 `git status --short` and `git diff` match their state before the trial.
 Report commands, last output lines, evidence and untried CI runs.
 
-Give the person exact repository-specific commands for their steps.
-For GitHub Actions required jobs, first read protection and active rules:
-`gh api repos/<owner>/<repo>/branches/<branch>/protection` and
-`gh api --paginate repos/<owner>/<repo>/rules/branches/<branch>` (includes
-organisation rules and their ruleset IDs). List repository and parent rulesets
-with `gh api --paginate repos/<owner>/<repo>/rulesets`; read applicable details
-at their source and check repository and branch scope. Preserve all other
-settings. For existing branch-protection status checks, add job names with `POST` to
-`repos/<owner>/<repo>/branches/<branch>/protection/required_status_checks/contexts`;
-extend a ruleset only within this project's scope. If it covers other repositories,
-use a repository-specific addition or leave the change pending. If neither
-protection nor an applicable ruleset exists, agree settings with the person
-and give the command creating them. The person runs the writes.
+Give the person exact repository-specific commands for their steps; the
+person makes every settings write. When GitHub Actions jobs should become
+required, read [GitHub Actions](github-actions.md).
 Finish with each row proven or pending and remaining steps assigned.
 
 ## With fid
@@ -108,3 +98,7 @@ also raises changes to Assured. Definition edits still need person approval.
 Policy activates after merge and fetch of `origin/<default>`: give the
 person the exact fetch command. Until then, prove commands directly and
 report mapping activation pending.
+
+When GitHub cannot require jobs, read the installed version's completion
+gates in `docs/specs/06_DESIGN_PLAN_CLI.md`. Record in the bar whether and
+when fid requires CI results. Keep the person's check before merging explicit.
