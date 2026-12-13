@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Cross-model reviewer for one pull request. Runs every review profile it is given (code, test-adequacy) in one session and returns a verdict with ranked findings. Doesn't edit, commit, push or post.
+description: Cross-model reviewer for one pull request. Runs every review profile it is given (code, test-adequacy, skill) in one session and returns a verdict with ranked findings. Doesn't edit, commit, push or post.
 ---
 
 # Reviewer

@@ -19,6 +19,7 @@ verdict with ranked findings. Each profile is a skill, `review-<profile>`.
 | [`agents/reviewer/AGENT.md`](agents/reviewer/AGENT.md) | The reviewer: inputs, procedure, severities, verdict, output |
 | [`skills/review-code/SKILL.md`](skills/review-code/SKILL.md) | Profile `code`: five axes and the code-health standard |
 | [`skills/review-test-adequacy/SKILL.md`](skills/review-test-adequacy/SKILL.md) | Profile `test-adequacy`: would the tests fail if the change were wrong? |
+| [`skills/review-skill/SKILL.md`](skills/review-skill/SKILL.md) | Profile `skill`: skills against their briefs and jig's conventions |
 
 Each folder has a `SOURCES.md`: sources, licences, and what was changed and
 why.
