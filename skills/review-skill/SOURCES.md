@@ -4,7 +4,7 @@
 
 | # | Source | Commit | Licence |
 |---|---|---|---|
-| 1 | jig: `AGENTS.md`, `docs/plan/v0.1.0.md` and `docs/briefs/review-skill.md` | `fb3358980f27f2f648612e4baa272f901d07444c` | MIT, Mark Bell; see [LICENSE](../../LICENSE) |
+| 1 | jig: `AGENTS.md`, `docs/plan/v0.1.0.md`, `docs/briefs/review-skill.md`, `docs/briefs/create-verify.md`, `docs/briefs/build.md` and `docs/briefs/install.md` | `fb3358980f27f2f648612e4baa272f901d07444c` (conventions, plan and review-skill brief); `0b184dd9204bc09e599fdd9b864f28495bf9a6c5` (create-verify, build and install briefs) | MIT, Mark Bell; see [LICENSE](../../LICENSE) |
 | 2 | jig: `agents/reviewer/AGENT.md`, `skills/review-code/SKILL.md` and `skills/review-test-adequacy/SKILL.md` | `fb3358980f27f2f648612e4baa272f901d07444c` | MIT; the code profile's code-health standard credits CC BY 3.0 separately in its `SOURCES.md` |
 | 3 | Matt Pocock: `external/mattpocock-skills/skills/productivity/writing-for-agents/SKILL.md` and `SKILL-MECHANICS.md` | `8497ce434abe59d36dc159ef47d46b4f84912c4f` | MIT, Matt Pocock; notice below |
 | 4 | Anthropic: `external/anthropic-skills/skills/skill-creator/SKILL.md` | `c82f95bc9d46711013adb11f692bcd915f559ce0` | Apache-2.0, Anthropic, PBC; checked the skill's own `LICENSE.txt` |
@@ -18,7 +18,7 @@ above when read on 2026-12-13.
 
 | Part | From | Taken and changed |
 |---|---|---|
-| The nine checks | 1 | Turned the brief's requirements and kit conventions into review questions with a passage to quote and a concrete fix. Added real-task provenance from convention 10. Syntax and other mechanical checks stay outside the profile. |
+| The nine checks | 1 | Turned the brief's requirements and kit conventions into review questions with a passage to quote and a concrete fix. Added real-task provenance from convention 10. Check 2 hands tools a brief chooses to check 1, and check 6 limits owners to files the skill can read where it runs. Syntax and other mechanical checks stay outside the profile. |
 | Profile shape and severity guide | 2 | Used a short description, numbered review areas and a guide mapping skill findings to the reviewer's existing labels. The reviewer still owns procedure, severity, verdict and output. No code-health standard, testing rules or upstream wording from those profiles was copied. |
 | Steps, pointers, sentence pruning and rule ownership | 3 | Adapted completion criteria, information hierarchy, context pointers, no-ops, negation and single-source guidance into checks. Used plain words rather than the source's theory. Shared prerequisites stay visible; only conditional detail moves out. Kept jig's named-profile loading rather than the source's human-only interpretation of disabled invocation. |
 | Description check | 4 | Consulted for the description's role in selecting a skill. No text or code copied. Used jig's explicit invocation convention rather than the source's advice to encourage automatic triggering. |

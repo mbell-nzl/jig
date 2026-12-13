@@ -22,10 +22,10 @@ conformance to a brief was not checked.
 
 ## 2. Without fid
 
-Judge a tool the skill's brief chooses, such as a recipe's driver, under
-check 1, not here.
 Read the skill with "With fid" removed. Quote any requirement beyond git,
 the project's commands and the harness, or a reference that now breaks.
+Judge a tool the skill's brief chooses, such as a recipe's driver, under
+check 1, not here.
 Remove the extra requirement or use a project command. Move fid's steps
 into "With fid" and make the core complete without that section.
 
@@ -54,11 +54,11 @@ with what the agent should do instead.
 ## 6. One home per rule
 
 Quote the repeated rule and the owning passage in another kit skill.
-For a skill that runs in jig or inside the reviewer (a review profile),
-the owner may also be jig's `AGENTS.md` or the reviewer's `AGENT.md`.
 Replace the copy with a pointer to an owner the skill can read, saying when
-to read it. A skill installed into projects keeps a rule it needs, or
-points to another kit skill.
+to read it. `review-skill`, which runs only in jig, may also point to jig's
+`AGENTS.md`. A review profile may point to the reviewer's instructions,
+which are loaded wherever it runs. Any other installed skill keeps a rule
+it needs or points to another kit skill.
 
 ## 7. People decide
 

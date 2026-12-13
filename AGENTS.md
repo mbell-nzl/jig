@@ -38,8 +38,8 @@ the brief for each item in it.
    only some runs need goes in a file beside `SKILL.md`, behind a pointer
    that says when to read it.
 3. **The description** names when to use the skill and when not to, in
-   words a person would type. It is always in context, so every word earns
-   its place.
+   words a person would type. Keep it short. For skills that may trigger on
+   their own, the description is always in context.
 4. **Invocation.** Only `plan-work`, `build` and `diagnose` may trigger on
    their own. A person runs every other skill with `/name` in Claude Code
    or `$name` in Codex; a skill or prompt points to its file for the agent
