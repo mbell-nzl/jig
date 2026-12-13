@@ -24,6 +24,8 @@ conformance to a brief was not checked.
 
 Read the skill with "With fid" removed. Quote any requirement beyond git,
 the project's commands and the harness, or a reference that now breaks.
+Judge a tool the skill's brief chooses, such as a recipe's driver, under
+check 1, not here.
 Remove the extra requirement or use a project command. Move fid's steps
 into "With fid" and make the core complete without that section.
 
@@ -51,9 +53,12 @@ with what the agent should do instead.
 
 ## 6. One home per rule
 
-Quote the repeated rule and the owning passage in a kit skill, the
-reviewer's `AGENT.md` or jig's `AGENTS.md`.
-Replace the copy with a pointer to that owner, saying when to read it.
+Quote the repeated rule and the owning passage in another kit skill.
+Replace the copy with a pointer to an owner the skill can read, saying when
+to read it. `review-skill`, which runs only in jig, may also point to jig's
+`AGENTS.md`. A review profile may point to the reviewer's instructions,
+which are loaded wherever it runs. Any other installed skill keeps a rule
+it needs or points to another kit skill.
 
 ## 7. People decide
 
@@ -80,10 +85,11 @@ from real use. An untried skill can say so.
 
 - **major (blocks merge)**: an unmet or contradicted brief decision or task
   requirement; scope the brief or task doesn't allow; a core that needs
-  anything beyond git, the project's commands and the harness; an invocation
-  setting or name that breaks convention 4 or 8; an instruction for an agent
-  to approve, merge, waive a check, push to `main` or delete outside its task;
-  a missing licence, incompatible terms or a missing required notice.
+  anything beyond git, the project's commands and the harness, except a tool
+  the brief chooses; an invocation setting or name that breaks convention 4
+  or 8; an instruction for an agent to approve, merge, waive a check, push to
+  `main` or delete outside its task; a missing licence, incompatible terms or
+  a missing required notice.
 - **minor (fix or answer)**: an unclear description; a step without a
   checkable end; conditional detail without a pointer or a hidden
   prerequisite; a no-op or prohibition without a positive target; a repeated

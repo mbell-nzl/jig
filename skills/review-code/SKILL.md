@@ -1,6 +1,7 @@
 ---
 name: review-code
 description: The reviewer's code profile - five review axes and the code-health standard. Use only when running the code review profile on a pull request as the jig reviewer; not for writing or refactoring code.
+disable-model-invocation: true
 ---
 
 # Code review profile

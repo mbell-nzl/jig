@@ -1,6 +1,7 @@
 ---
 name: review-test-adequacy
 description: The reviewer's test-adequacy profile - would these tests fail if the change were wrong? Use only when running the test-adequacy review profile on a pull request as the jig reviewer; not for writing tests.
+disable-model-invocation: true
 ---
 
 # Test-adequacy review profile

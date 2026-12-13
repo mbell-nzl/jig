@@ -38,11 +38,19 @@ the brief for each item in it.
    only some runs need goes in a file beside `SKILL.md`, behind a pointer
    that says when to read it.
 3. **The description** names when to use the skill and when not to, in
-   words a person would type. It is always in context, so every word earns
-   its place.
+   words a person would type. Keep it short. For skills that may trigger on
+   their own, the description is always in context.
 4. **Invocation.** Only `plan-work`, `build` and `diagnose` may trigger on
-   their own. Every other skill sets `disable-model-invocation: true` and
-   runs when Mark, another skill or a prompt names it.
+   their own. A person runs every other skill with `/name` in Claude Code
+   or `$name` in Codex; a skill or prompt points to its file for the agent
+   to read (`../<name>/SKILL.md` from a sibling kit skill). These skills set
+   Claude Code's `disable-model-invocation: true` in their frontmatter, plus
+   Codex's `agents/openai.yaml` in their folder containing only:
+
+   ```yaml
+   policy:
+     allow_implicit_invocation: false
+   ```
 5. **Steps end on a completion criterion** the agent can check. State the
    behaviour you want; a prohibition earns its place only as a hard
    guardrail, paired with what to do instead.
