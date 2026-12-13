@@ -1,6 +1,7 @@
 # Flaky tests
 
-Read before step 1 for intermittent failures; use it within the main loop.
+Read before step 1 for intermittent or suite-only failures; use it within
+the main loop.
 
 - Make a bounded repeat command. Record attempts, failures, seed, test
   order and parallel settings. Preserve the failing setup and raise the

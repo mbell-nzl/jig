@@ -12,8 +12,7 @@ Read before step 1 for unexpectedly slow work; use it within the main loop.
   and spread so noise is visible.
 - Shrink the workload while preserving the slowdown. Use the project's
   profiler, timing or query tools to locate the cost and test the main
-  loop's prediction. Remove temporary probes before the final comparison
-  so instrumentation does not distort it.
+  loop's prediction.
 
 After the fix, run the same measurement command with the same workload,
 environment, warm-up and sample count. Also rerun the original workload
