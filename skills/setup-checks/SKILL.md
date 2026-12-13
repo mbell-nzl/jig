@@ -9,8 +9,9 @@ disable-model-invocation: true
 ## 1. Detect
 
 Read commands, CI, tests, surfaces, verify skills and `docs/quality-bar.md`.
-Measure the current bar and runtime with existing commands. Finish with
-an inventory of passes, blockers and gaps.
+Measure the current bar and runtime with existing commands. List current
+skipped outcomes, including expected failures (xfails). Finish with an
+inventory of passes, blockers and gaps.
 
 ## 2. Agree the bar
 
@@ -24,9 +25,10 @@ and its cost. Preserve settled choices on reruns.
 | What numbers? | Hold today's measured baseline; zero lint/type errors. Explain each number. |
 | Local runtime budget? | 90 seconds at handback; slower checks in a full local command also run in CI. |
 
-Show the bar, tools and definition changes. Proceed when the person agrees,
-including approval for edits to existing definitions. Unanswered choices
-stay pending.
+Propose each existing skip or xfail as a scoped exception with a reason,
+or as a fix. Show the bar, tools and definition changes. Proceed when the
+person agrees, including approval for edits to existing definitions.
+Unanswered choices stay pending.
 
 ## 3. Record once
 
@@ -48,10 +50,10 @@ Finish with every dimension enforced or marked pending with a reason.
 
 Use the project's make targets or task runner; add missing tools and
 wrappers there. CI runs identical commands with matching prerequisites.
-Make only proven `verify-<app>` journeys on isolated state needing no per-run
-permission into noninteractive checks; retain evidence and cleanup. Leave
-journeys needing permission before each run out, with their rows pending and
-the reason. For a missing verify skill, read
+Turn a proven `verify-<app>` journey into a noninteractive check only if it
+runs on isolated state and needs no permission before each run; keep its
+evidence and cleanup. Leave journeys needing permission before each run out,
+with their rows pending and the reason. For a missing verify skill, read
 [create-verify](../create-verify/SKILL.md).
 
 Add checks for detectable new suppressions, skipped tests and lowered thresholds.
@@ -74,15 +76,20 @@ thresholds work on both sides. Undo each trial change exactly; confirm
 `git status --short` and `git diff` match their state before the trial.
 Report commands, last output lines, evidence and untried CI runs.
 
-Give the person exact repository-specific commands for their steps, including
-making GitHub Actions jobs required. First read current protection and rulesets:
+Give the person exact repository-specific commands for their steps.
+For GitHub Actions required jobs, first read protection and active rules:
 `gh api repos/<owner>/<repo>/branches/<branch>/protection` and
-`gh api repos/<owner>/<repo>/rulesets`. Preserve all other rules. For existing
-branch-protection status checks, add job names with `POST` to
+`gh api --paginate repos/<owner>/<repo>/rules/branches/<branch>` (includes
+organisation rules and their ruleset IDs). List repository and parent rulesets
+with `gh api --paginate repos/<owner>/<repo>/rulesets`; read applicable details
+at their source and check repository and branch scope. Preserve all other
+settings. For existing branch-protection status checks, add job names with `POST` to
 `repos/<owner>/<repo>/branches/<branch>/protection/required_status_checks/contexts`;
-for rulesets, extend the applicable ruleset while retaining its other settings.
-The person runs the writes. Finish with each row proven or pending and remaining
-steps assigned.
+extend a ruleset only within this project's scope. If it covers other repositories,
+use a repository-specific addition or leave the change pending. If neither
+protection nor an applicable ruleset exists, agree settings with the person
+and give the command creating them. The person runs the writes.
+Finish with each row proven or pending and remaining steps assigned.
 
 ## With fid
 
@@ -90,10 +97,9 @@ Confirm keys against fid's `docs/specs/04_TRD_CONFIG.md` for the installed
 version. In `.fid.toml`, map commands to `[checks.<name>]`: argv `run`
 (no shell), positive `timeout`, and `defined_by` listing files that change what
 a check runs: task runner, runner scripts, tool configuration and quality bar.
-Put test paths in `[review] test_adequacy`, preserving existing review paths;
-agree the list with the person or report it pending. These paths require
-test-adequacy review before hand-off and done without making every test edit
-Assured through `defined_by`.
+Agree and configure `[review] test_adequacy` before hand-off, preserving
+existing test paths; report an unresolved list pending. Arrange test-adequacy
+review of matching changes after hand-off, before done.
 Set every lane's `checks`; put lane-raising paths in `[lanes.assured].paths`.
 Standard has no `paths` key. Preserve unrelated policy.
 
