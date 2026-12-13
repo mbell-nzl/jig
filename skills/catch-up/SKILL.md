@@ -77,35 +77,12 @@ commit that was reviewed where the host allows it (on GitHub,
 `gh pr merge <n> --match-head-commit <sha>`, with the project's merge
 method).
 
-When an approval and a merge go together, give one line that merges only
-if the approval printed its documented success line and, where the project
-uses a merge judge, the judge's verdict says merge. The judge check reads
-the verdict on the version your report names. It stops the line, saying why,
-if a newer version has arrived since the report, and whenever it can't read
-a verdict: none recorded or revealed yet, a failed read or output it can't
-parse.
-
-```sh
-<approval command> | grep -Fx '<its success line>' && <judge check> && <merge command>
-```
-
-Without a merge judge, the line drops `<judge check> &&`.
-
-Match the tool's whole documented success line, so neither "Not approved"
-nor a line cut short or run on can pass: `grep -Fx` when it is fixed text,
-or `grep -Ex` with a pattern for the parts that vary. Leave out `-q`, so the
-person sees it. `grep` reads only standard output, so check the line goes
-there. An approval cancelled at its prompt can still exit 0, so plain `&&`
-doesn't gate the merge.
-
-If the line stops after the approval, read the version and the verdict
-again, and open your next message with why it stopped. Give the merge
-command on its own, for the person to run if they still want to merge, only
-when the version your report named is still current and you can report the
-judge's revealed verdict on it or confirm the judge recorded none. If the
-version changed, write a fresh report on the new one instead. If
-you still can't read the version or the verdict, say what failed, and keep
-the PR's status line at "not ready: <what failed>" until you can.
+When an approval and a merge go together, give them as one gated line. It
+merges only if the approval printed its whole documented success line and,
+where the project uses a merge judge, only if the judge's revealed verdict
+on the version your report names says merge. Read
+[gated-line.md](gated-line.md) before writing a report with such a line, and
+before your next message whenever the line stopped.
 
 Reason text the person will sign, such as an approval's reason, states facts
 only: what was reviewed, what passed, on which commit. Ask about any doubt
