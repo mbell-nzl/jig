@@ -2,7 +2,7 @@
 
 Read when the app has a web interface. Also read [service.md](service.md)
 when starting its backend or dev server. Follow the core's
-[Evidence rules](../SKILL.md#2-write-the-app-skill).
+[Evidence rules](../SKILL.md#evidence-rules).
 
 ## Choose the browser route
 

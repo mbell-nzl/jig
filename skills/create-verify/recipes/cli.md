@@ -2,7 +2,7 @@
 
 Read when the app is driven through a terminal. Use these details to write
 the app skill and feature journeys. Follow the core's
-[Evidence rules](../SKILL.md#2-write-the-app-skill).
+[Evidence rules](../SKILL.md#evidence-rules).
 
 ## Prepare and identify
 

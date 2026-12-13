@@ -8,7 +8,7 @@
 | 2 | fid: `docs/reset/2026-12-13-jig-skills-review.md`, decisions 1, 5 and 10 | `226f8f495b818038d9528c1e3423fde2f4fb74e0` | MIT; Mark Bell |
 | 3 | pstack: `external/cursor-plugins/pstack/skills/create-verification-skill/SKILL.md` and `references/feature-map-example/` | `c6a1d764ee9eb0308ee099e17c04e566c76128b9` | MIT; Lauren Tan; checked `pstack/LICENSE`, notice below |
 | 4 | Anthropic: `external/anthropic-skills/skills/webapp-testing/`, including its examples and `scripts/with_server.py` | `c82f95bc9d46711013adb11f692bcd915f559ce0` | Apache-2.0; Anthropic, PBC; checked this skill's own `LICENSE.txt` |
-| 5 | Mark's decision, PR #8's reconciled round-2 findings, 2026-12-13 | Session instruction; no source commit | Not applicable; project decision |
+| 5 | [Mark's decision, PR #8's reconciled round-2 findings](https://github.com/mbell-nzl/jig/pull/8#issuecomment-7669953345), 2026-12-13 | PR comment; no source commit | Not applicable; project decision |
 
 `external/` means `/home/mark/projects/external`; fid is at
 `/home/mark/projects/fid`. The cited source paths were clean at these

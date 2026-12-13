@@ -2,7 +2,7 @@
 
 Read when a user drives an HTTP API, or when another surface needs a local
 service. Use these details in Launch, Doctor and API feature journeys.
-Follow the core's [Evidence rules](../SKILL.md#2-write-the-app-skill).
+Follow the core's [Evidence rules](../SKILL.md#evidence-rules).
 
 ## Start an isolated instance
 

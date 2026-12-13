@@ -17,8 +17,9 @@ only what the repo cannot show. Read only recipes for the chosen surfaces:
 - [Web](recipes/web.md): browser interfaces.
 - [GUI](recipes/gui.md): desktop and mobile interfaces.
 
-If state cannot be isolated, say so in the generated skill and ask the
-person before driving shared state.
+If state cannot be isolated, say so in the generated skill's Launch and
+Doctor, and have it ask the person before each run that drives shared
+state. Ask before your own proof run too.
 Finish with startup and driver instructions. If either is blocked, report
 the obstacle and mark any output draft.
 
@@ -36,18 +37,32 @@ Let the generated skill trigger on its own: omit
 `disable-model-invocation` and `agents/openai.yaml`.
 
 Use real commands and handles, with no placeholders. Each command must
-work in a fresh shell; pass run handles explicitly.
+work in a fresh shell; pass run handles explicitly. Where a handle differs
+per run, name the command that prints it and pass that value explicitly.
 
 | Section | What it must give the next agent |
 |---|---|
 | Launch | Preparation and startup from empty scratch data, migrations, seeds and a bounded wait for usable state. |
 | Doctor | Read-only instance, build, isolation and access checks before driving and whenever something looks wrong. |
 | Drive | Read the feature index and chosen feature file; use its user commands or stable UI handles through the harness. |
-| Evidence | Record feature, entry point, build, actions, results and side effects. Confirm mutations and stored side effects through a second read-only view. For a read-only journey, compare the observed output with the expected result. Use real user paths; mocks only at existing external boundaries. For a dry run or test mode, observe what it skips instead of trusting its name. Store evidence outside disposable state, in a git-ignored path or outside the checkout. Exclude or mask secrets in every artifact, including failure logs and recordings; keep the action and observed result without secret values. |
+| Evidence | What to capture, where to keep it and the [Evidence rules](#evidence-rules) below. |
 | Cleanup | Exact teardown of only this run's processes, sessions and scratch state, including failures. Keep evidence. |
 | Helpers | Executable helpers with their invocations. Helpers taking a run handle reject an empty one. Say if none are needed. |
 
 Finish when another agent can follow it without this interview.
+
+### Evidence rules
+
+- Record feature, entry point, build, actions, results and side effects.
+- Confirm mutations and stored side effects through a second read-only
+  view. For a read-only journey, compare the observed output with the
+  expected result.
+- Use real user paths; mocks only at existing external boundaries. For a
+  dry run or test mode, observe what it skips instead of trusting its name.
+- Store evidence outside disposable state, in a git-ignored path or
+  outside the checkout.
+- Exclude or mask secrets in every artifact, including failure logs and
+  recordings; keep the action and observed result without secret values.
 
 ## 3. Seed the feature map
 

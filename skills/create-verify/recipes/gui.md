@@ -3,7 +3,7 @@ Unproven until a real project uses this recipe.
 # Desktop and mobile GUI recipe
 
 Read when the user drives a native desktop or mobile interface. Follow the
-core's [Evidence rules](../SKILL.md#2-write-the-app-skill).
+core's [Evidence rules](../SKILL.md#evidence-rules).
 
 ## Find a real driver
 
