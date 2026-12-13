@@ -41,9 +41,11 @@ the brief for each item in it.
    words a person would type. It is always in context, so every word earns
    its place.
 4. **Invocation.** Only `plan-work`, `build` and `diagnose` may trigger on
-   their own. Every other skill runs when named and sets Claude Code's
-   `disable-model-invocation: true` in its frontmatter, plus Codex's
-   `agents/openai.yaml` in its folder containing only:
+   their own. A person runs every other skill with `/name` in Claude Code
+   or `$name` in Codex; a skill or prompt points to its file for the agent
+   to read (`../<name>/SKILL.md` from a sibling kit skill). These skills set
+   Claude Code's `disable-model-invocation: true` in their frontmatter, plus
+   Codex's `agents/openai.yaml` in their folder containing only:
 
    ```yaml
    policy:
