@@ -1,9 +1,10 @@
 # Recording design decisions
 
-Read this before saving the first answer. Follow the project's existing
-record locations and formats. Read any glossary or context map to find the
-right home; keep one record for each concept rather than starting a parallel
-system. Create a file only when there is something settled to write.
+Read this before saving the first answer. For ADRs and the glossary, follow
+the project's existing locations and formats. Read any glossary or context
+map to find the right home; keep one record for each concept rather than
+starting a parallel system. Create a file only when there is something
+settled to write.
 
 ## Running decisions file
 
