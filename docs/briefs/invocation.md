@@ -44,8 +44,10 @@ conventions and set neither.
 2. **`skills/review-code/` and `skills/review-test-adequacy/`:** add both
    settings. Change nothing else in those skills.
 
-`review-skill`'s own `agents/openai.yaml` is added in jig #5, so leave it
-out here.
+`review-skill`'s own `agents/openai.yaml` was written for jig #5 (commit
+`d260f74`), but Mark merged #5 before it was pushed. The orchestrator
+cherry-picks that commit into this PR, so all three profiles carry both
+settings.
 
 ## Leave out
 
