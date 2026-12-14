@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import tomllib
 import unittest
@@ -34,11 +35,14 @@ class InstallTest(unittest.TestCase):
         self.base = Path(self.tmp.name)
         self.env = {key: value for key, value in os.environ.items()
                     if not key.startswith("GIT_")}
-        self.env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
-                        GIT_OPTIONAL_LOCKS="0")
+        self.env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull,
+                        GIT_CONFIG_NOSYSTEM="1")
         self.kit = self.repo("kit")
-        for folder in ("skills", "agents", "loops"):
-            shutil.copytree(ROOT / folder, self.kit / folder, symlinks=True)
+        for name in self.git(ROOT, "ls-files", "-z", "--", "skills", "agents", "loops").split("\0"):
+            if name:
+                target = self.kit / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(ROOT / name, target, follow_symlinks=False)
         if (ROOT / "install.sh").exists():
             shutil.copy2(ROOT / "install.sh", self.kit / "install.sh")
         self.commit(self.kit)
@@ -62,16 +66,16 @@ class InstallTest(unittest.TestCase):
                  "-c", "commit.gpgSign=false", "-c", "core.hooksPath=/dev/null",
                  "commit", "-qm", "Fixture")
 
-    def install(self, project=None, *args):
+    def install(self, project=None, *args, env=None, cwd=None):
         return subprocess.run(["sh", str(self.kit / "install.sh"),
                                str(project or self.project), *args],
-                              cwd=self.base, env=self.env, text=True,
+                              cwd=cwd or self.base, env=env or self.env, text=True,
                               capture_output=True)
 
-    def assert_refused_unchanged(self, project=None):
+    def assert_refused_unchanged(self, project=None, *, env=None):
         project = project or self.project
         before = snapshot(project, timestamps=True)
-        result = self.install(project)
+        result = self.install(project, env=env)
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertIn("jig:", result.stderr)
         self.assertEqual(before, snapshot(project, timestamps=True))
@@ -110,6 +114,50 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(before, snapshot(self.project, timestamps=True))
         self.assertEqual(self.git(self.project, "status", "--porcelain"), "")
+
+    def test_failed_first_loop_copy_leaves_no_loop_and_retry_copies_it_whole(self):
+        self.assertEqual(self.install().returncode, 0)
+        self.commit(self.project)
+        shutil.rmtree(self.project / "loops")
+        self.commit(self.project)
+        (self.kit / "loops/large.bin").write_bytes(b"x" * 131072)
+        self.commit(self.kit)
+        before = snapshot(self.project, timestamps=True)
+        # Apply a real file-size limit only at the destination copy boundary;
+        # the committed source archive must be unpacked before the fault.
+        limited_copy = r'''
+from pathlib import Path
+import resource
+import shutil
+import signal
+import sys
+
+original = shutil.copytree
+project = Path(sys.argv[2])
+def copytree(source, destination, *args, **kwargs):
+    if Path(source).name != "loops" or project not in Path(destination).parents:
+        return original(source, destination, *args, **kwargs)
+    limits = resource.getrlimit(resource.RLIMIT_FSIZE)
+    signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (65536, limits[1]))
+    try:
+        return original(source, destination, *args, **kwargs)
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, limits)
+shutil.copytree = copytree
+script = Path(sys.argv[1]).read_text().split("<<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+exec(compile(script, sys.argv[1], "exec"))
+'''
+        result = subprocess.run([sys.executable, "-I", "-c", limited_copy,
+                                 str(self.kit / "install.sh"), str(self.project)],
+                                cwd=self.base, env=self.env, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("File too large", result.stderr)
+        self.assertFalse((self.project / "loops").exists())
+        self.assertEqual(snapshot(self.project, timestamps=True), before)
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(snapshot(self.project / "loops"), snapshot(self.kit / "loops"))
 
     def test_codex_instructions_preserve_quotes_backslashes_and_unicode(self):
         source = self.kit / "agents/reviewer/AGENT.md"
@@ -179,7 +227,56 @@ class InstallTest(unittest.TestCase):
                 target = project / ".agents/skills/diagnose"
                 target.mkdir(parents=True)
                 (target / "notes").write_text("not committed\n")
-                self.assert_refused_unchanged(project)
+                result = self.assert_refused_unchanged(project)
+                self.assertIn("!! " if ignored else "?? ", result.stderr)
+                self.assertIn(".agents/skills/diagnose", result.stderr)
+
+    def test_project_index_flags_refuse_before_overwriting_hidden_edits(self):
+        for flag in ("--assume-unchanged", "--skip-worktree"):
+            for index, name in enumerate((".agents/skills/diagnose/SKILL.md",
+                                          ".claude/skills/diagnose", ".kit-version",
+                                          ".claude/agents/reviewer.md",
+                                          ".codex/agents/reviewer.toml")):
+                with self.subTest(flag=flag, path=name):
+                    project = self.repo("flag-" + flag + str(index))
+                    self.assertEqual(self.install(project).returncode, 0)
+                    self.commit(project)
+                    self.git(project, "update-index", flag, name)
+                    result = self.assert_refused_unchanged(project)
+                    self.assertIn(name, result.stderr)
+                    target = project / name
+                    if target.is_symlink():
+                        target.unlink()
+                        target.symlink_to("hidden-project-link")
+                    else:
+                        target.write_text("Hidden project edit.\n")
+                    self.assertEqual(self.git(project, "status", "--porcelain"), "")
+                    result = self.assert_refused_unchanged(project)
+                    self.assertIn(name, result.stderr)
+
+    def test_nested_repositories_refuse_and_preserve_hidden_edits(self):
+        for index, name in enumerate((".agents", ".agents/skills/diagnose",
+                                      ".agents/skills/diagnose/notes")):
+            with self.subTest(path=name):
+                project = self.repo("nested-" + str(index))
+                nested = project / name
+                nested.mkdir(parents=True)
+                self.git(nested, "init", "-q", "--template=")
+                tracked = nested / ("local.md" if name.endswith("notes") else
+                                    "skills/diagnose/SKILL.md" if name == ".agents" else
+                                    "SKILL.md")
+                tracked.parent.mkdir(parents=True, exist_ok=True)
+                tracked.write_text("Nested committed content.\n")
+                self.commit(nested)
+                self.git(project, "config", "advice.addEmbeddedRepo", "false")
+                self.commit(project)
+                self.git(project, "config", "diff.ignoreSubmodules", "all")
+                tracked.write_text("Hidden nested edit.\n")
+                self.assertEqual(self.git(project, "status", "--porcelain"), "")
+                result = self.assert_refused_unchanged(project)
+                self.assertIn("repository", result.stderr)
+                self.assertIn(name, result.stderr)
+                self.assertEqual(tracked.read_text(), "Hidden nested edit.\n")
 
     def test_deleted_managed_file_refuses(self):
         self.assertEqual(self.install().returncode, 0)
@@ -225,6 +322,45 @@ class InstallTest(unittest.TestCase):
         result = self.install()
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_ignored_kit_files_are_not_copied_and_do_not_refuse(self):
+        (self.kit / ".gitignore").write_text("cache.bin\n")
+        self.commit(self.kit)
+        (self.kit / "skills/diagnose/cache.bin").write_text("ignored cache\n")
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.project / ".agents/skills/diagnose/cache.bin").exists())
+
+    def test_empty_untracked_kit_folder_leaves_project_skill_untouched(self):
+        (self.kit / "skills/zoom-out").mkdir()
+        for name in (".agents/skills/zoom-out", ".claude/skills/zoom-out"):
+            target = self.project / name
+            target.mkdir(parents=True)
+            (target / "SKILL.md").write_text("Project owned.\n")
+        self.commit(self.project)
+        before = {name: snapshot(self.project / name, True)
+                  for name in (".agents/skills/zoom-out", ".claude/skills/zoom-out")}
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name, content in before.items():
+            self.assertFalse((self.project / name).is_symlink())
+            self.assertEqual(snapshot(self.project / name, True), content)
+
+    def test_hidden_kit_edits_install_committed_content(self):
+        for index, (flag, name, destination) in enumerate((
+                ("--assume-unchanged", "skills/diagnose/SKILL.md",
+                 ".agents/skills/diagnose/SKILL.md"),
+                ("--skip-worktree", "agents/reviewer/AGENT.md",
+                 ".claude/agents/reviewer.md"))):
+            with self.subTest(flag=flag):
+                project = self.repo("hidden-source-" + str(index))
+                target = self.kit / name
+                original = target.read_bytes()
+                self.git(self.kit, "update-index", flag, name)
+                target.write_bytes(original + b"\nHidden edit.\n")
+                result = self.install(project)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual((project / destination).read_bytes(), original)
+
     def test_newer_tag_updates_copies_version_and_removes_stale_skill_files(self):
         self.assertEqual(self.install().returncode, 0)
         stale = self.project / ".agents/skills/diagnose/stale.md"
@@ -235,7 +371,9 @@ class InstallTest(unittest.TestCase):
         extra.mkdir()
         (extra / "SKILL.md").write_text("A newly added folder.\n")
         self.commit(self.kit)
+        self.git(self.kit, "config", "tag.sort", "-version:refname")
         self.git(self.kit, "tag", "v9.8.7")
+        self.git(self.kit, "tag", "v9.8.10")
         self.git(self.kit, "-c", "user.name=Mark", "-c", "user.email=",
                  "-c", "tag.gpgSign=false", "tag", "-am", "Fixture tag", "v9.8.8")
         result = self.install()
@@ -246,7 +384,16 @@ class InstallTest(unittest.TestCase):
         self.assertEqual((self.project / ".claude/skills/new-skill/SKILL.md").read_text(),
                          "A newly added folder.\n")
         self.assertEqual((self.project / ".kit-version").read_text(),
-                         self.git(self.kit, "rev-parse", "HEAD") + "\nv9.8.7\nv9.8.8\n")
+                         self.git(self.kit, "rev-parse", "HEAD") + "\nv9.8.10\nv9.8.7\nv9.8.8\n")
+
+    def test_fixtures_and_installer_ignore_callers_global_git_config(self):
+        config = self.base / "caller-config/git/config"
+        config.parent.mkdir(parents=True)
+        config.write_text("invalid git configuration\n")
+        self.env["XDG_CONFIG_HOME"] = str(config.parents[1])
+        self.assertTrue(self.git(self.kit, "rev-parse", "HEAD"))
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_symlinked_parent_refuses_without_touching_referent(self):
         outside = self.base / "outside"
@@ -257,6 +404,12 @@ class InstallTest(unittest.TestCase):
         before = snapshot(outside, True)
         self.assert_refused_unchanged()
         self.assertEqual(snapshot(outside, True), before)
+
+    def test_late_non_directory_parent_refuses_before_any_write(self):
+        (self.project / ".codex").write_text("Project owned file.\n")
+        self.commit(self.project)
+        result = self.assert_refused_unchanged()
+        self.assertIn(".codex", result.stderr)
 
     def test_committed_leaf_symlinks_are_replaced_without_writing_through_them(self):
         outside = self.base / "outside"
@@ -281,17 +434,44 @@ class InstallTest(unittest.TestCase):
         self.assertIn("usage: install.sh <project>", result.stderr)
         plain = self.base / "plain"
         plain.mkdir()
-        self.assert_refused_unchanged(plain)
+        missing = self.base / "missing"
+        for project in (plain, missing):
+            result = self.assert_refused_unchanged(project)
+            self.assertIn("project must be a git work tree", result.stderr)
+            self.assertIn("fatal:", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
         bare = self.base / "bare"
         self.git(self.base, "init", "--bare", "-q", str(bare))
-        self.assert_refused_unchanged(bare)
+        result = self.assert_refused_unchanged(bare)
+        self.assertIn("project must be a git work tree", result.stderr)
+
+    def test_other_git_failures_include_gits_error_message(self):
+        (self.kit / ".git/HEAD").write_text("invalid HEAD\n")
+        result = self.assert_refused_unchanged()
+        self.assertIn("fatal:", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_project_python_module_cannot_run_inside_installer(self):
+        (self.project / "json.py").write_text(
+            'from pathlib import Path\nPath("python-ran").write_text("shadowed")\n'
+            'raise RuntimeError("project json.py ran")\n')
+        self.commit(self.project)
+        result = self.install(cwd=self.project)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.project / "python-ran").exists())
 
     def test_git_environment_cannot_redirect_installer_to_another_repository(self):
-        self.env["GIT_DIR"] = str(self.project / ".git")
-        self.env["GIT_WORK_TREE"] = str(self.project)
-        self.env["GIT_INDEX_FILE"] = str(self.base / "wrong-index")
-        result = self.install()
+        routing = {**self.env, "GIT_DIR": str(self.project / ".git"),
+                   "GIT_WORK_TREE": str(self.project),
+                   "GIT_INDEX_FILE": str(self.base / "wrong-index")}
+        result = self.install(env=routing)
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.project / ".kit-version").read_text(),
+                         self.git(self.kit, "rev-parse", "HEAD") + "\n")
+        self.commit(self.project)
+        (self.kit / "skills/diagnose/SKILL.md").write_text("Dirty jig.\n")
+        result = self.assert_refused_unchanged(env=routing)
+        self.assertIn("jig's skills/", result.stderr)
         self.assertFalse((self.base / "wrong-index").exists())
 
 

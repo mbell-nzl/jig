@@ -42,11 +42,14 @@ git -C /path/to/project status --short
 git -C /path/to/project diff
 ```
 
-The script copies every whole `skills/` folder into `.agents/skills/` and
-links it from `.claude/skills/` as `../../.agents/skills/<name>`. Same-name
-folders are replaced, including real folders in `.claude/skills/`. It
+The script copies every whole `skills/` folder from jig's recorded commit
+into `.agents/skills/` and links it from `.claude/skills/` as
+`../../.agents/skills/<name>`. Same-name folders are replaced, including
+real folders in `.claude/skills/`. It
 renders `.claude/agents/reviewer.md` and `.codex/agents/reviewer.toml`, and
-writes the jig commit and any tags on it to `.kit-version`, one per line.
+writes the jig commit and any tags on it to `.kit-version`, one per line,
+with tags sorted by name. Ignored files and empty untracked folders in jig
+are not part of that commit and are not copied.
 It copies `loops/` only when that path is absent. Other skills, agents and
 project files stay as they are.
 
@@ -62,10 +65,13 @@ then review `git diff --cached`. The installer leaves ignore rules alone.
 
 The project must be a git work tree. The installer refuses before writing
 if any managed path has staged, unstaged, untracked or ignored changes, or
-if jig's `skills/`, `agents/` or `loops/` has such changes. It also refuses
-symlinked parent directories so it cannot write through them into other
-paths. Commit or remove the reported changes before retrying. An existing
-`loops/` is project owned and does not block installation when dirty.
+if jig's `skills/`, `agents/` or `loops/` has tracked or untracked,
+not-ignored changes. It reports the offending git status lines. Commit or
+remove those changes before retrying. It also refuses managed project files
+marked `assume-unchanged` or `skip-worktree`; clear those flags before
+retrying. Managed paths must stay in the project's repository, with real
+parent directories. An existing `loops/` is project owned and does not block
+installation when dirty.
 
 Only `plan-work`, `build` and `diagnose` may trigger on their own. Run the
 other skills by name: `/grill` in Claude Code or `$grill` in Codex, for

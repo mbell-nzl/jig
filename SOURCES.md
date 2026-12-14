@@ -7,21 +7,32 @@
 | fid: D1 and D2 in `docs/reset/2026-10-31-reset-decisions.md`; decisions 9 and 10 in `docs/reset/2026-12-13-jig-skills-review.md` | `226f8f495b818038d9528c1e3423fde2f4fb74e0` | MIT, Mark Bell | Plain copies, committed updates reviewed with git, copy-once loops, install tags and kit names. No implementation copied. |
 | jig: `AGENTS.md`, `docs/plan/v0.1.0.md`, `docs/briefs/install.md`, `README.md`, `agents/reviewer/` and `skills/` | `1ae4909c5c81b4c24e8447b1be0a947b7bc4c509` | MIT, Mark Bell; individual sources retain their own notices | Scope, all eleven skill descriptions, the reviewer template and whole-folder layout. The install session's orchestrator addendum, 2026-12-14, settles rendered names, profile paths, V1 folder replacement, dirty-source refusal and offline Codex evidence. |
 | [Claude Code subagents](https://code.claude.com/docs/en/sub-agents.md) | Fetched 2026-12-14 by the orchestrator | Documentation reference; no prose or code copied, no reuse licence asserted | Verified `.claude/agents/` Markdown with YAML frontmatter, required `name` and `description`, and the body as instructions. |
-| [Codex manual: Custom agents](https://developers.openai.com/codex/codex-manual.md) | Fetched 2026-12-14 by the orchestrator; checked against installed codex-cli 0.177.4 | Documentation reference; no prose or code copied, no reuse licence asserted | Verified standalone `.codex/agents/*.toml` with `name`, `description` and `developer_instructions`. Model and permission settings inherit from the launcher. |
+| [Codex manual: Custom agents](https://developers.openai.com/codex/codex-manual.md) | Fetched 2026-12-14 by the orchestrator; docs matched to installed codex-cli 0.177.4 | Documentation reference; no prose or code copied, no reuse licence asserted | Used the documented standalone `.codex/agents/*.toml` format with `name`, `description` and `developer_instructions`. Model and permission settings inherit from the launcher. CLI loading of the rendered custom agent remains unconfirmed. |
 
 ## Changes and reasons
 
 `install.sh` is original POSIX-shell/Python-standard-library code. It checks
 all managed paths before writing, replaces whole same-name folders, renders
 the two reviewer formats, records the commit and tags, and leaves an
-existing loop alone. It also checks ignored content because copying that
-content would lose uncommitted work or misstate the source commit.
+existing loop alone. Project checks include ignored content to protect
+uncommitted work. Following the orchestrator's reconciled review, round 1
+(2026-12-14), source folders now come from `git archive` of the recorded
+commit. Tracked and untracked, not-ignored source changes still refuse;
+ignored caches and empty untracked folders are not copied. This replaces
+the addendum's working-tree source rule under D2, open to Mark's veto.
 
 Parent directory checks and replacing leaf symlinks before writing keep
-writes within managed paths. Identical copies are skipped so repeating a
-committed install also preserves timestamps. Git routing environment
-variables are cleared for each git call and optional index writes are
-disabled. These checks make the script longer than D2's approximate
+writes within managed paths. Managed paths in other repositories and
+project files with `assume-unchanged` or `skip-worktree` flags refuse before
+writes. Folder copies are staged beside their targets and renamed only
+after copying succeeds, so a failed copy cannot leave a truncated loop.
+Identical copies are skipped so repeating a committed install also
+preserves timestamps. Git routing environment variables are cleared for
+each git call; config-file selection is preserved so fixtures can isolate
+global and system config. Optional index writes are disabled. Python runs
+in isolated mode so a project cannot shadow standard-library imports.
+Refusals include the offending status lines or git's error message. Tags
+are sorted by name. These checks make the script longer than D2's approximate
 50-line sketch; it remains one small script, with no update machinery.
 
 The reviewer Load step names `.agents/skills/` in an installed project and
@@ -36,6 +47,8 @@ the installer does not edit project ignore rules.
 installer as a process. It needs only Python 3.11's standard library, git
 and POSIX sh. Its fixtures ignore inherited git routing, global/system git
 configuration, signing and hooks, and use Mark's name with an empty email.
+They copy only tracked source paths, so the loop self-test's ignored caches
+do not enter the fixtures.
 
 ## Use
 
