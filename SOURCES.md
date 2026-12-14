@@ -28,6 +28,9 @@ The reviewer Load step names `.agents/skills/` in an installed project and
 `skills/` in a jig checkout. The same instructions serve both rendered
 copies and direct reviews of jig. The README lists the full v0.1.0 pack,
 the plain-copy install/update workflow and both review locations.
+The kauri trial showed that a project's `build/` ignore rule can hide the
+copied build skill. The README explains force-staging that path for review;
+the installer does not edit project ignore rules.
 
 `tests/install_test.py` uses real disposable git repositories and tests the
 installer as a process. It needs only Python 3.11's standard library, git

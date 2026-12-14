@@ -187,6 +187,21 @@ class InstallTest(unittest.TestCase):
         (self.project / ".codex/agents/reviewer.toml").unlink()
         self.assert_refused_unchanged()
 
+    def test_ignored_new_skill_can_be_force_staged_and_committed_for_review(self):
+        (self.project / ".gitignore").write_text("build/\n")
+        self.commit(self.project)
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.project / ".agents/skills/build/SKILL.md").is_file())
+        self.assert_refused_unchanged()
+        self.git(self.project, "add", "-f", ".agents/skills/build")
+        self.assertIn(".agents/skills/build/SKILL.md",
+                      self.git(self.project, "diff", "--cached", "--name-only"))
+        self.commit(self.project)
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.git(self.project, "status", "--porcelain"), "")
+
     def test_dirty_kit_skills_agents_and_loops_refuse(self):
         for name in ("skills/diagnose/SKILL.md", "agents/reviewer/AGENT.md", "loops/loop.py"):
             for staged in (False, True):

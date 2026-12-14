@@ -56,6 +56,10 @@ read `git diff --cached` before committing. Commit the installed copies,
 relative links, reviewer files, `.kit-version` and, on first install, the
 loop.
 
+Project ignore rules can hide a copied folder: kauri's `build/` rule hides
+`.agents/skills/build/`. Use `git add -f <path>` for an ignored kit path,
+then review `git diff --cached`. The installer leaves ignore rules alone.
+
 The project must be a git work tree. The installer refuses before writing
 if any managed path has staged, unstaged, untracked or ignored changes, or
 if jig's `skills/`, `agents/` or `loops/` has such changes. It also refuses
