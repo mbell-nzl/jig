@@ -1,12 +1,87 @@
 # jig
 
-The agent kit for fid projects: curated skills, a cross-model reviewer and a
-default loop. A jig holds the work and guides the tool, so the same cut comes
-out right every time.
+Mark's agent kit: eleven skills, a cross-model reviewer with three profiles,
+and a default loop. The skills work with or without fid; the loop uses fid.
+A jig holds the work and guides the tool, so the same cut comes out right
+every time.
 
-The kit is being built during fid's reset (see `RESET.md` in fid). So far it
-holds only the reviewer. The install script, the other skills and the loop
-come in later tasks.
+## What it holds
+
+| Item | What it's for |
+|---|---|
+| `grill` | Interview about the design, one decision per message, and record the answers. |
+| `own-words` | Restate the goal; add `last` to re-pitch the agent's last message plainly. |
+| `plan-work` | Write an epic brief, slice tasks and define how to verify the goal. |
+| `create-verify` | Write a project's `verify-<app>` skill to launch and drive the real app. |
+| `maintain-verify` | Check every mapped feature and keep an existing verify skill honest. |
+| `setup-checks` | Agree the quality bar and wire its local and CI checks. |
+| `build` | Implement one task, test its promised behaviour and verify before reporting. |
+| `diagnose` | Reproduce a failure, find its root cause and prove the fix. |
+| `catch-up` | Report what happened, what waits on Mark and the commands for each call. |
+| `orchestrate` | Run a project through fresh builder sessions under Mark's delegation. |
+| `retro` | Find friction across skills, checks, the loop and fid, and route fixes to their owners. |
+| [Reviewer](agents/reviewer/AGENT.md) | Review one PR in a fresh session on the other model. |
+| [Profile `code`](skills/review-code/SKILL.md) | Check correctness, simplicity, architecture, security and performance. |
+| [Profile `test-adequacy`](skills/review-test-adequacy/SKILL.md) | Check whether tests would fail if the promised behaviour broke. |
+| [Profile `skill`](skills/review-skill/SKILL.md) | Review a jig skill against its brief and kit conventions. |
+| [Default loop](loops/README.md) | Drive fid's build, review and judge work; the project owns its installed copy. |
+
+The v0.1.0 pack includes `orchestrate` and `retro`; they are being written
+alongside the installer and land before the release. Each skill and the
+reviewer have a `SOURCES.md` recording sources, licences and changes.
+
+## Install
+
+Use git, a POSIX shell and Python 3.9 or later. Check out the jig tag you
+want, then run the script from anywhere, naming the project work tree:
+
+```sh
+git -C /home/mark/projects/jig switch --detach v0.1.0
+/home/mark/projects/jig/install.sh /path/to/project
+git -C /path/to/project status --short
+git -C /path/to/project diff
+```
+
+The script copies every whole `skills/` folder into `.agents/skills/` and
+links it from `.claude/skills/` as `../../.agents/skills/<name>`. Same-name
+folders are replaced, including real folders in `.claude/skills/`. It
+renders `.claude/agents/reviewer.md` and `.codex/agents/reviewer.toml`, and
+writes the jig commit and any tags on it to `.kit-version`, one per line.
+It copies `loops/` only when that path is absent. Other skills, agents and
+project files stay as they are.
+
+Review the installed copy and commit it. New files are untracked, so use
+`git add -N <path>` to include a new path in `git diff`, or stage it and
+read `git diff --cached` before committing. Commit the installed copies,
+relative links, reviewer files, `.kit-version` and, on first install, the
+loop.
+
+The project must be a git work tree. The installer refuses before writing
+if any managed path has staged, unstaged, untracked or ignored changes, or
+if jig's `skills/`, `agents/` or `loops/` has such changes. It also refuses
+symlinked parent directories so it cannot write through them into other
+paths. Commit or remove the reported changes before retrying. An existing
+`loops/` is project owned and does not block installation when dirty.
+
+Only `plan-work`, `build` and `diagnose` may trigger on their own. Run the
+other skills by name: `/grill` in Claude Code or `$grill` in Codex, for
+example. Reviewer profiles are loaded by the reviewer.
+
+## Update
+
+Check out a newer jig tag and run the same `install.sh <project>` command.
+Read the project's `git diff`, then commit the copied changes. Each install
+is tagged in jig; `.kit-version` records exactly which copy the project
+received. Local edits inside managed skill folders are replaced once
+committed; put fixes in jig before updating. The project's existing loop
+stays as it is.
+
+A repeat install after committing the managed paths changes no files. A
+repeat before that commit refuses and leaves the uncommitted copy intact.
+
+Run `python3 tests/install_test.py` to test the installer in temporary git
+repositories (Python 3.11 or later, for the standard library TOML parser).
+Run `sh loops/selftest.sh` for the loop's own tests.
 
 ## Reviewer
 
@@ -21,20 +96,17 @@ verdict with ranked findings. Each profile is a skill, `review-<profile>`.
 | [`skills/review-test-adequacy/SKILL.md`](skills/review-test-adequacy/SKILL.md) | Profile `test-adequacy`: would the tests fail if the change were wrong? |
 | [`skills/review-skill/SKILL.md`](skills/review-skill/SKILL.md) | Profile `skill`: skills against their briefs and jig's conventions |
 
-Each folder has a `SOURCES.md`: sources, licences, and what was changed and
-why.
-
 ### Running a review
 
-Until the install script exists, the session reads the reviewer from this
-checkout. Run the command from the project checkout with the PR's branch
-checked out and everything committed. The PR title and description go in on
-stdin, because a sandboxed reviewer may not reach GitHub.
+Run from the project checkout with the PR's branch checked out and
+everything committed. Read the installed reviewer for the harness being
+used. The PR title and description go in on stdin, because a sandboxed
+reviewer may not reach GitHub.
 
 The prompt, filled in for the PR:
 
 ```text
-You are the jig reviewer. Read /home/mark/projects/jig/agents/reviewer/AGENT.md and follow it.
+You are the jig reviewer. Read .codex/agents/reviewer.toml (Codex) or .claude/agents/reviewer.md (Claude Code) and follow its instructions.
 Review PR #<n> in this repository: branch <branch>, base main.
 Task <id>: "<task>". Done when: "<done when>". Lane: <lane>. Written by <Claude or Codex>.
 You are running on <model>, effort <effort>.
@@ -44,6 +116,11 @@ The PR title and description are on stdin.
 
 For a later round, add the previous review and the author's response to each
 finding to the prompt.
+
+When reviewing jig itself, change the prompt's first line to read
+`agents/reviewer/AGENT.md` in the jig checkout. Its profiles live in
+`skills/`; installed reviewers read `.agents/skills/` instead. Use the
+`skill` profile for skill PRs and `code, test-adequacy` for code PRs.
 
 Codex reviewing Claude's work:
 
@@ -58,7 +135,7 @@ Claude reviewing Codex's work:
 
 ```sh
 gh pr view <n> --json title,body --jq '"# \(.title)\n\n\(.body)"' |
-  claude --add-dir /home/mark/projects/jig --permission-mode auto \
+  claude --permission-mode auto \
     --model opus --effort xhigh -p "$prompt" > "$out/review.md"
 ```
 

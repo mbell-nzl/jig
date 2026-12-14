@@ -34,8 +34,9 @@ what the change claims. Say so as a major finding and review what you can.
    Its rules and conventions are the standard you review against. Follow its
    limits on what not to read.
 2. Each profile. Profile `<name>` is the skill `review-<name>`. If your
-   session hasn't loaded it, read `skills/review-<name>/SKILL.md` in the kit,
-   two directories above this file.
+   session hasn't loaded it, start two directories above this file. In an
+   installed project read `.agents/skills/review-<name>/SKILL.md`; in a jig
+   checkout read `skills/review-<name>/SKILL.md`.
 3. The change: `git log <base>..<branch>`, then
    `git diff -M --stat <base>...<branch>` and `git diff -M <base>...<branch>`.
    Read the code around a hunk when the hunk alone doesn't show its effect.
