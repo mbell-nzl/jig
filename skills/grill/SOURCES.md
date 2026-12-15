@@ -10,8 +10,10 @@
 | 4 | Mark's installed `grill-with-docs`: `SKILL.md`, `ADR-FORMAT.md` and `CONTEXT-FORMAT.md`, matching Matt Pocock's `skills/engineering/grill-with-docs/` | `e7df78bb81da39c537be810e622d2b90bbdc7dc5` (exact upstream match for all three files) | MIT, Matt Pocock; licence checked at this commit; notice below |
 | 5 | Addy Osmani, `addyosmani/agent-skills`: `skills/interview-me/SKILL.md` | `57d90c8b288b6d87787e6451f24af6e095ef4488` | MIT, Addy Osmani; notice below |
 | 6 | V1: `project-docs/skills/domain-language-grill/SKILL.md`, with `THIRD_PARTY_NOTICES.md` | `8fdd7d22c80ec508646ce53d0fae112f5b9216a2` | MIT; V1's `LICENSE` and Matt Pocock notice in `THIRD_PARTY_NOTICES.md` |
+| 7 | jig: `skills/catch-up/design-call.md` and `docs/briefs/consistency.md` | `dab44bcacac37eb0083b43a16b041c1969c3c426` | MIT; see [LICENSE](../../LICENSE) |
 
-Read on 2026-12-13. `external/` is the documented checkout at
+Sources 1 to 6 read on 2026-12-13; source 7 on 2026-12-15.
+`external/` is the documented checkout at
 `/home/mark/projects/external`: `mattpocock-skills` and `osmani-agent-skills`.
 fid is at `/home/mark/projects/fid`; V1 is at
 `/home/mark/projects/agentic-coding-project-starter-kit`. The installed copy
@@ -26,6 +28,7 @@ byte-for-byte comparison against source 3's git history established source
 | Interview contract and invocation | 1, 2 | Carried the brief's nine decisions and the current named-only settings. Pointed the opening to `own-words` and the completed design to `plan-work`, keeping their work outside this skill. Kept the core independent of fid. |
 | Decision tree and facts | 3 | Kept prerequisites, tree updates and the agent's responsibility to investigate facts. Replaced whole-frontier rounds with the single most foundational ready decision. Left out subagent dispatch, as the brief requires. |
 | Decision messages | 1, 2, 5 | Combined inline mechanisms, options with costs and benefits, full output examples, a justified pick, progress and minor defaults for veto. Added a rough confidence and the unknown behind it from `interview-me`; confidence never substitutes for the person's choice or final confirmation. A detail request keeps the same decision open. |
+| Shared design-call format (2026-12-15) | 7 | Replaced the repeated mechanism, options, pick and question format with a pointer to `catch-up`'s `design-call.md`, as the consistency brief decides. Kept the interview's progress label, confidence, minor items, waiting and detail-request rules here. |
 | Actual intent and completion | 5 | Kept probing conventional answers for the desired outcome, a concrete final restatement and explicit confirmation. Dropped the numeric stop threshold, predictions about future answers, other lifecycle skills and the optional-save gate: this brief requires every decision saved as it lands and all choices settled before the handoff. |
 | Inline records and language | 3, 4, 6 | Kept immediate glossary and architecture updates, canonical terms, concrete scenarios and code cross-checks. Kept existing ADR and glossary locations; propose the running decisions file for the person's veto before the first write, so an existing log does not silently override their choice. Replaced fixed V1 paths and `DEC-NNN` assumptions with project conventions and portable defaults. All choices go in the running file; architecture changes also update ADRs, rather than limiting records to hard-to-reverse choices. |
 | Record formats | 3, 4 | Adapted the short ADR and glossary formats into `recording.md`, loaded only before writing. Kept superseded records with links instead of upstream's ADR deletion so readers can see the history without git. Added the running decision tree, rationale, alternatives and links so an interrupted interview can resume. |

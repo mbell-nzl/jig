@@ -26,9 +26,8 @@ every time.
 | [Profile `skill`](skills/review-skill/SKILL.md) | Review a jig skill against its brief and kit conventions. |
 | [Default loop](loops/README.md) | Drive fid's build, review and judge work; the project owns its installed copy. |
 
-The v0.1.0 pack includes `orchestrate` and `retro`; they are being written
-alongside the installer and land before the release. Each skill and the
-reviewer have a `SOURCES.md` recording sources, licences and changes.
+Each skill and the reviewer have a `SOURCES.md` recording sources, licences
+and changes.
 
 ## Install
 
@@ -117,15 +116,19 @@ verdict with ranked findings. Each profile is a skill, `review-<profile>`.
 
 ### Running a review
 
-Run from the project checkout with the PR's branch checked out and
-everything committed. Read the installed reviewer for the harness being
-used. The PR title and description go in on stdin, because a sandboxed
-reviewer may not reach GitHub.
+This prompt reviews jig's own PRs from a jig checkout. For a project with
+jig installed, use the [installed-project prompt](skills/orchestrate/sessions.md#reviewer)
+in `orchestrate`'s `sessions.md`.
+
+Run from the jig checkout with the PR's branch checked out and everything
+committed. The PR title and description go in on stdin, because a sandboxed
+reviewer may not reach GitHub. Use the `skill` profile for skill PRs and
+`code, test-adequacy` for code PRs.
 
 The prompt, filled in for the PR:
 
 ```text
-You are the jig reviewer. Read .codex/agents/reviewer.toml (Codex) or .claude/agents/reviewer.md (Claude Code) and follow its instructions.
+You are the jig reviewer. Read agents/reviewer/AGENT.md in this jig checkout and follow its instructions. Its profiles are in skills/review-<profile>/SKILL.md.
 Review PR #<n> in this repository: branch <branch>, base main.
 Task <id>: "<task>". Done when: "<done when>". Lane: <lane>. Written by <Claude or Codex>.
 You are running on <model>, effort <effort>.
@@ -135,11 +138,6 @@ The PR title and description are on stdin.
 
 For a later round, add the previous review and the author's response to each
 finding to the prompt.
-
-When reviewing jig itself, change the prompt's first line to read
-`agents/reviewer/AGENT.md` in the jig checkout. Its profiles live in
-`skills/`; installed reviewers read `.agents/skills/` instead. Use the
-`skill` profile for skill PRs and `code, test-adequacy` for code PRs.
 
 Codex reviewing Claude's work:
 

@@ -78,6 +78,9 @@ When you're done:
 
 ## Reviewer
 
+This prompt reviews a project with jig installed. For jig's own PRs from a
+jig checkout, use [Running a review in jig's README](https://github.com/mbell-nzl/jig/blob/main/README.md#running-a-review).
+
 Result `stdout.txt` when the command prints only the final message (as
 `claude -p` does), or the file it writes the message to (as with
 `codex exec -o <folder>/review.md`); pattern `^## Review: (APPROVE|CHANGES)`.

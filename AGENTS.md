@@ -22,11 +22,13 @@ the brief for each item in it.
    - anything you tried and what it showed;
    - decisions and deviations;
    - anything left over.
-5. **Review.** GPT-6.3 Astra and a fresh Claude Opus 5.5 session review each
-   PR independently. Skills use the `review-skill` profile; code uses
-   `review-code` and `review-test-adequacy`. The orchestrator reconciles the
-   two reviews into one list of findings. Fix each, or answer it with a
-   reason.
+5. **Review.** GPT-6.3 Astra and gpt-6.1-sol review each PR independently.
+   A fresh Claude Opus 5.5 session also reviews round 1 of a PR Codex wrote,
+   as the non-OpenAI view (Mark's decision, 2026-12-15). Skills use the
+   `review-skill` profile; code uses `review-code` and `review-test-adequacy`.
+   The orchestrator reconciles the reviews into one list of findings.
+   Fix each, or answer it with a reason. For when another round runs,
+   follow [orchestrate's step 4](skills/orchestrate/SKILL.md#4-review).
 6. **Mark merges.** Agents never merge, push to `main` or force-push.
 
 ## Writing a kit skill
