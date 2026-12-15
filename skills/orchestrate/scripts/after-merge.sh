@@ -1,9 +1,10 @@
 #!/bin/sh
-# Usage: after-merge.sh [--fid <task>] [--loop <worktree> <epic>] <owner/repo> <pr>
+# Usage: after-merge.sh [--fid <task>] [--loop <worktree> <epic>] <owner/repo> <pr> <required-push-check>...
 #
 # Run from the project's main checkout. Waits for the pull request to merge,
 # then for all CI runs on the merge commit to finish, with at least one
-# success, then fetches and fast-forwards the clean checkout to that exact
+# success and every named check successful in the base branch's push runs,
+# then fetches and fast-forwards the clean checkout to that exact
 # commit. Stops if the base branch moved on. When the merge
 # changed loops/, it stops before the fast-forward: restart any loop by hand.
 # With fid: pass --fid only for a merge the person approved; it checks the
@@ -26,8 +27,10 @@ while [ $# -gt 0 ]; do
     *) break ;;
   esac
 done
-[ $# -eq 2 ] || usage
+[ $# -ge 3 ] || usage
 repo=$1 pr=$2
+shift 2
+for required in "$@"; do [ -n "$required" ] || usage; done
 case $task in *[!A-Za-z0-9-]*) usage ;; esac
 stop() { echo "stopped: $*"; exit 1; }
 poll=${ORCH_POLL:-30}
@@ -38,9 +41,10 @@ reads=0
 while :; do
   line=$(gh pr view "$pr" --repo "$repo" --json state,mergeCommit,mergedAt,baseRefName \
     --jq '"\(.state) \(.mergeCommit.oid // "-") \(.mergedAt // "-") \(.baseRefName)"') || stop "couldn't read #$pr"
-  set -- $line
-  [ $# -eq 4 ] || stop "unexpected reply for #$pr: $line"
-  state=$1 commit=$2 merged_at=$3 base=$4
+  read -r state commit merged_at base <<EOF
+$line
+EOF
+  [ -n "$base" ] || stop "unexpected reply for #$pr: $line"
   case $state in
     MERGED) [ "$commit" != - ] || stop "merge has no commit yet"; break ;;
     CLOSED) stop "#$pr was closed without merging" ;;
@@ -69,16 +73,25 @@ fi
 
 reads=0
 while :; do
-  runs=$(gh run list --repo "$repo" --commit "$commit" --limit 1000 --json status,conclusion,name \
-    --jq '.[] | "\(.status // "-") \(.conclusion // "-") \(.name)"') ||
+  runs=$(gh run list --repo "$repo" --commit "$commit" --limit 1000 --json status,conclusion,event,databaseId,headBranch \
+    --jq '.[] | "\(.status // "-") \(.conclusion // "-") \(.event) \(.databaseId) \(.headBranch)"') ||
     stop "couldn't read CI runs for $commit"
   [ "$(printf '%s\n' "$runs" | sed '/^$/d' | wc -l)" -lt 1000 ] || stop "too many CI runs to verify all of them"
   failed=$(printf '%s\n' "$runs" | sh "$scripts/ci-state.sh" runs); ci_state=$?
   [ "$ci_state" -ne 3 ] || stop "CI failed on $commit: $failed"
+  # A dispatch or another event cannot stand in for the push's gate jobs.
+  checks=$(printf '%s\n' "$runs" | while read -r status conclusion event id branch; do
+    [ "$event" = push ] && [ "$branch" = "$base" ] || continue
+    case $id in '' | *[!0-9]*) exit 1 ;; esac
+    gh api --paginate "repos/$repo/actions/runs/$id/jobs" \
+      --jq '.jobs[] | "CheckRun \(.status | ascii_upcase) \((.conclusion // "-") | ascii_upcase) - \(.name)"' || exit 1
+  done) || stop "couldn't read push jobs for $commit"
+  failed=$(printf '%s\n' "$checks" | sh "$scripts/ci-state.sh" checks "$@"); check_state=$?
+  [ "$check_state" -ne 3 ] || stop "push checks failed on $commit: $failed"
   reads=$((reads + 1))
-  if [ "$ci_state" -eq 2 ]; then
+  if [ "$ci_state" -eq 2 ] || [ "$check_state" -eq 2 ]; then
     [ "$reads" -lt "${ORCH_WAIT:-240}" ] || stop "CI is still running on $commit"
-  elif [ "$ci_state" -eq 0 ]; then
+  elif [ "$ci_state" -eq 0 ] && [ "$check_state" -eq 0 ]; then
     break
   else
     [ "$reads" -lt "${ORCH_WAIT:-20}" ] || stop "no successful CI runs yet on $commit"
@@ -93,13 +106,15 @@ if ! git -C "$root" diff --quiet HEAD "$commit" -- loops/; then
   stop "the merge changed loops/: the checkout isn't fast-forwarded. Once no loop is running, run 'git merge --ff-only origin/$base' and restart the loop by hand"
 fi
 branch=$(git -C "$root" symbolic-ref -q --short HEAD)
-if [ "$branch" = "$base" ] && [ -z "$(git -C "$root" status --porcelain)" ]; then
+status=$(git -C "$root" status --porcelain) || stop "couldn't read checkout status"
+if [ "$branch" = "$base" ] && [ -z "$status" ]; then
   git -C "$root" merge -q --ff-only "$commit" || stop "the fast-forward to $commit failed"
   echo "fast-forwarded to $(git -C "$root" rev-parse --short HEAD)"
 else
   stop "checkout not fast-forwarded: it is on ${branch:-a detached head}, not $base, or has changes"
 fi
-[ "$(git -C "$root" rev-parse HEAD)" = "$commit" ] && [ -z "$(git -C "$root" status --porcelain)" ] || stop "checkout changed after the fast-forward"
+status=$(git -C "$root" status --porcelain) || stop "couldn't read checkout status after the fast-forward"
+[ "$(git -C "$root" rev-parse HEAD)" = "$commit" ] && [ -z "$status" ] || stop "checkout changed after the fast-forward"
 
 [ -n "$worktree" ] || exit 0
 exec sh "$scripts/fid-loop.sh" --at "$commit" "$worktree" "$epic"

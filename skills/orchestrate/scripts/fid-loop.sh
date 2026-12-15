@@ -8,7 +8,9 @@
 # --at refuses if the wrapper's fetch moves origin/HEAD past the commit
 # whose CI passed, or if the main checkout is not clean at that commit.
 # An existing path must be the top of another registered worktree of this
-# repository. Needs fid, gh and python3.
+# repository. The review worktree (LOOP_REVIEW_WORKTREE, or <worktree>-review)
+# must also be a distinct registered worktree; creates it if absent.
+# Needs fid, gh and python3.
 # Sets LOOP_EPIC, and
 # LOOP_GH_REPO from gh unless it is set; every other LOOP_* setting comes
 # from the environment. The loop's output goes to
@@ -38,17 +40,20 @@ scripts=$(CDPATH= cd "$(dirname "$0")" && pwd) || exit 1
 common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 1
 case $worktree in /*) ;; *) worktree=$root/$worktree ;; esac
 validate_worktree() {
-  candidate=$(CDPATH= cd "$worktree" && pwd -P) || stop "couldn't open $worktree"
-  top=$(git -C "$candidate" rev-parse --show-toplevel) || stop "not a worktree: $worktree"
-  [ "$top" = "$candidate" ] || stop "$worktree is not the top of a worktree"
-  [ "$(git -C "$candidate" rev-parse --path-format=absolute --git-common-dir)" = "$common" ] || stop "$worktree belongs to another repository"
+  candidate=$(CDPATH= cd "$1" && pwd -P) || stop "couldn't open $1"
+  top=$(git -C "$candidate" rev-parse --show-toplevel) || stop "not a worktree: $1"
+  [ "$top" = "$candidate" ] || stop "$1 is not the top of a worktree"
+  [ "$(git -C "$candidate" rev-parse --path-format=absolute --git-common-dir)" = "$common" ] || stop "$1 belongs to another repository"
   registered=$(git -C "$root" worktree list --porcelain) || exit 1
-  printf '%s\n' "$registered" | grep -Fx "worktree $candidate" > /dev/null || stop "$worktree is not registered"
+  printf '%s\n' "$registered" | grep -Fx "worktree $candidate" > /dev/null || stop "$1 is not registered"
   main=$(printf '%s\n' "$registered" | sed -n '1s/^worktree //p')
   [ "$candidate" != "$main" ] && [ "$candidate" != "$root" ] || stop "choose a worktree other than the main checkout"
-  worktree=$candidate
 }
-if [ -e "$worktree" ] || [ -L "$worktree" ]; then validate_worktree; fi
+review=${LOOP_REVIEW_WORKTREE:-$worktree-review}
+case $review in /*) ;; *) stop "LOOP_REVIEW_WORKTREE must be absolute" ;; esac
+for path in "$worktree" "$review"; do
+  if [ -e "$path" ] || [ -L "$path" ]; then validate_worktree "$path"; fi
+done
 
 if [ -n "$when_approved" ]; then
   reads=0
@@ -67,12 +72,21 @@ fi
 git -C "$root" fetch -q origin || stop "git fetch failed"
 if [ -n "$expected" ]; then
   [ "$(git -C "$root" rev-parse origin/HEAD)" = "$expected" ] || stop "origin/HEAD moved on from $expected during the fetch"
-  [ "$(git -C "$root" rev-parse HEAD)" = "$expected" ] && [ -z "$(git -C "$root" status --porcelain)" ] || stop "main checkout is no longer clean at $expected"
+  status=$(git -C "$root" status --porcelain) || stop "couldn't read main checkout status"
+  [ "$(git -C "$root" rev-parse HEAD)" = "$expected" ] && [ -z "$status" ] || stop "main checkout is no longer clean at $expected"
 fi
 if [ ! -d "$worktree" ]; then
   git -C "$root" worktree add -q --detach "$worktree" origin/HEAD || stop "couldn't create $worktree"
 fi
-validate_worktree
+validate_worktree "$worktree"
+worktree=$candidate
+if [ ! -d "$review" ]; then
+  git -C "$root" worktree add -q --detach "$review" origin/HEAD || stop "couldn't create $review"
+fi
+validate_worktree "$review"
+[ "$candidate" != "$worktree" ] || stop "build and review worktrees must differ"
+LOOP_REVIEW_WORKTREE=$candidate
+export LOOP_REVIEW_WORKTREE
 if [ -z "${LOOP_GH_REPO:-}" ]; then
   LOOP_GH_REPO=$(cd "$root" && gh repo view --json nameWithOwner --jq .nameWithOwner) || stop "set LOOP_GH_REPO"
 fi

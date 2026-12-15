@@ -58,9 +58,9 @@ You are fixing <task>, PR #<n>, in a fresh session: fix round <r>. You are
 <model>, effort <effort>. You are in the task's worktree, on its branch.
 
 Read AGENTS.md, the brief (<brief path>), the PR description and the diff
-(`git diff <default branch>...HEAD`). Two reviewers reviewed the PR
-independently; the orchestrator reconciled their findings into the
-numbered list below.
+(`git diff <default branch>...HEAD`). The reviewers named in the
+orchestration doc reviewed the PR independently; the orchestrator
+reconciled their findings into the numbered list below.
 
 Fix or answer each finding with a reason. Change only what the findings
 need. Don't push: the orchestrator does.
@@ -108,14 +108,15 @@ response.
 ```markdown
 ## Round <r>: findings to fix or answer
 
-<Reviewer and model>: <verdict>. <Reviewer and model>: <verdict>.
+<One line per reviewer named in the orchestration doc: reviewer, model and
+verdict.>
 
-1. **<severity>** · `<file:line>` · raised by <both | one reviewer, checked:
+1. **<severity>** · `<file:line>` · raised by <reviewer names; if only one, checked:
    what you ran or read>. <The problem.> Fix: <the move>.
 
 Answered by the orchestrator: <each finding you checked and didn't list,
 with the reason>.
-For <the person>: <each disagreement or decision, with both views and your
+For <the person>: <each disagreement or decision, with the reviewers' views and your
 pick>.
 ```
 
@@ -129,7 +130,7 @@ wrote a new description. A review comment:
 ## Review: <model>, round <r>: <APPROVE or CHANGES>
 
 Independent review of head `<sha>`, started by the orchestrator (<model>)
-in a fresh session that didn't see the other review.
+in a fresh session that didn't see the other reviewers' findings.
 
 <the review, unchanged>
 

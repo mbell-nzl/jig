@@ -1,0 +1,93 @@
+{
+  "contract_version": "fid-cli.v2",
+  "event": null,
+  "ok": true,
+  "operation": "issue.show",
+  "result": {
+    "approval": {
+      "state": "current",
+      "decision_id": "PDN-<new>",
+      "actor": "human:mark",
+      "at": "2026-11-08T09:00:00Z",
+      "fingerprint": "<fingerprint-or-commit>"
+    },
+    "blocked_by": [],
+    "blocks": [],
+    "checks": [],
+    "checks_base": null,
+    "children": [],
+    "completion": null,
+    "epic": {
+      "id": "FID-e3a1c0",
+      "kind": "epic",
+      "title": "Planned epic",
+      "status": "todo",
+      "status_category": "unstarted",
+      "progress": {
+        "done": 0,
+        "total": 1
+      }
+    },
+    "floor": {
+      "lane": "standard",
+      "paths": [
+        "notes.md"
+      ],
+      "hard_floor": null,
+      "hard_paths": []
+    },
+    "handoff": {
+      "floor": {
+        "lane": "standard",
+        "paths": [
+          "notes.md"
+        ],
+        "hard_floor": null,
+        "hard_paths": []
+      },
+      "id": "HOF-1",
+      "pr": "https://github.com/o/r/pull/9",
+      "head": "1111111111111111111111111111111111111111",
+      "base": "<fingerprint-or-commit>",
+      "required_checks": [],
+      "result_ids": [],
+      "at": "2026-11-08T09:00:00Z"
+    },
+    "issue": {
+      "lane": "standard",
+      "id": "TASK-1",
+      "kind": "task",
+      "title": "Harden login rate limiting",
+      "status": "in_review",
+      "status_category": "started",
+      "workflow_id": "task-default",
+      "parent_id": "FID-e3a1c0",
+      "priority": null,
+      "sequence": null,
+      "spec_md_path": null,
+      "revision": 2,
+      "labels": [],
+      "created_at": "2026-10-31T02:00:00Z",
+      "updated_at": "2026-11-08T09:00:00Z",
+      "acceptance_criteria": []
+    },
+    "kept": {
+      "worktree": "<ROOT>",
+      "here": true,
+      "mode": "review",
+      "reason": null,
+      "since": "2026-11-08T09:00:00Z",
+      "hold_id": "HLD-aaaaaa",
+      "actor": "agent:claude-builder",
+      "model": "codex/gpt-6.1-sol"
+    },
+    "no_other_model_review": true,
+    "progress": null,
+    "questions": [],
+    "scheduling": null,
+    "state": null,
+    "task": null,
+    "warnings": [],
+    "working": null
+  }
+}

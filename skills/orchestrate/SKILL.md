@@ -10,9 +10,12 @@ You coordinate; you never write the product's code. Every change, fixes
 included, comes from a fresh builder session.
 
 The scripts are in `scripts/` beside this file
-(`.agents/skills/orchestrate/scripts/` once installed). Run each with `sh`;
-without arguments it prints its usage. They use `gh`, for GitHub; on another
-host, take the same steps with its tools.
+(`.agents/skills/orchestrate/scripts/` once installed). The shell entry
+points are `session.sh`, `post-once.sh`, `rehearse.sh`,
+`merge-when-green.sh`, `after-merge.sh` and the `fid-*.sh` scripts below.
+Run them with `sh`; without arguments each prints its usage. `ci-state.sh`
+is their shell helper. They use `gh`, for GitHub; on another host, take
+the same steps with its tools.
 
 ## 1. Pick up
 
@@ -90,15 +93,19 @@ and CI passed on the reviewed head.
    catch-up, whose merge command is pinned to the reviewed head, in one
    gated line with the approval when the person approves too.
 3. A delegated merge is never high-risk work. Run
-   `scripts/merge-when-green.sh` with the delegation's prefix and, after
+   `scripts/merge-when-green.sh` with the delegation's prefix, the required
+   PR check names from the orchestration doc and, after
    `--`, a command that rechecks its terms immediately before the merge.
-   It requires finished workflow runs and at least one successful check
-   and run on the reviewed head, and pins the merge to that head.
+   It requires each named check to succeed, every visible workflow run to
+   finish without failure on the reviewed head, and a ready PR. It pins
+   the merge to that head.
 4. Once a merge is due, run `scripts/after-merge.sh` in the background: it
    waits for the merge and CI on it, then fast-forwards your checkout to
    that exact commit. Keep each watcher's output and process ID under
    `.orchestration/`; for example, in one shell command:
-   `sh <scripts>/after-merge.sh <repo> <pr> > .orchestration/watch-<pr>-<run>.log 2>&1 & pid=$!; echo "$pid" > .orchestration/watch-<pr>-<run>.pid; wait "$pid"`.
+   `sh <scripts>/after-merge.sh <repo> <pr> <required-push-check>... > .orchestration/watch-<pr>-<run>.log 2>&1 & pid=$!; echo "$pid" > .orchestration/watch-<pr>-<run>.pid; wait "$pid"`.
+   Take the push check names from the orchestration doc too; each must
+   succeed in a push run on the default branch.
    Check the result before removing the task's worktrees.
 
 Done when the PR has merged with CI passing, or the person has it as
@@ -112,6 +119,8 @@ The orchestration doc gives each delegation a date, a scope and a prefix.
   outside them waits for the person, however harmless it looks.
 - Start each delegated act (a merge's comment, an answer) with the prefix,
   and log it.
+- To stop a delegated merge in flight, the person marks the PR draft.
+  The merge script rechecks that state just before requesting the merge.
 - Ground a delegated answer in the brief and recorded decisions; pick the
   more reversible option and flag it in your next report. An answer that
   would change a recorded decision, a public interface or the data model
@@ -173,10 +182,12 @@ The orchestration doc gives each delegation a date, a scope and a prefix.
 - A delegated merge also needs a lane below Assured, approving required
   reviews, no merge hold, `fid status` listing the merge, and the judge's
   MERGE on the current hand-off. Pass
-  `-- sh <scripts>/fid-merge-ready.sh <task> <hand-off>` to
+  `-- sh <scripts>/fid-merge-ready.sh <task> <hand-off> <repo> <pr> <reviewed-head>` to
   `merge-when-green.sh` to recheck the hand-off, hold, listed merge and judge
-  after the CI wait. The judge's call stays sealed until the person's
-  first call, so never tell the person one before then. Log each delegated
+  after the CI wait, matching the repository, PR and reviewed head. The
+  person can stop a delegated merge by placing a fid hold; that check
+  immediately before the merge sees it. The judge's call stays sealed until
+  the person's first call, so never tell the person one before then. Log each delegated
   merge, so comparisons of the person's calls with the judge's leave it out.
 - Answer a parked question within a delegation with catch-up's `fid answer`
   line, as the person's actor, starting with the prefix.
@@ -189,3 +200,7 @@ The orchestration doc gives each delegation a date, a scope and a prefix.
   links. Install it with no loop or fid command running, and keep the old
   binary. Rehearse a batch of the
   person's commands on a copy the same way.
+- `fid-approval.py` is an internal helper: run
+  `python3 <scripts>/fid-approval.py <approval|epic_approval> <issue-id>`
+  with that issue's `fid show --json` on stdin. It prints the approval
+  state and timestamp.

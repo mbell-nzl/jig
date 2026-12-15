@@ -1,10 +1,11 @@
 #!/bin/sh
-# Usage: merge-when-green.sh <owner/repo> <pr> <reviewed-head> <--merge|--squash|--rebase> <prefix> -- <precondition> [arg...]
+# Usage: merge-when-green.sh <owner/repo> <pr> <reviewed-head> <--merge|--squash|--rebase> <prefix> <required-check>... -- <precondition> [arg...]
 #
 # A merge the person has delegated. Waits for the checks on the pull
 # request's head to finish, then merges only if the head is still
 # <reviewed-head>, every check and workflow run finished without failure,
-# and at least one check and one run succeeded. Runs the precondition
+# and each named check and at least one run succeeded. Take the required
+# names from the orchestration doc. Refuses draft PRs. Runs the precondition
 # command immediately before requesting the merge; a failure stops it.
 # Pins the merge to that head. <prefix> names the delegation: it is the
 # merge commit's body (not with --rebase) and starts a comment on the PR.
@@ -12,13 +13,20 @@
 # ORCH_POLL sets the seconds between reads (default 30); ORCH_WAIT sets the
 # most reads per wait (default 20 for checks to appear, 240 to finish).
 # Exit: 0 confirmed merged, 1 stopped or requested but not confirmed, 2 usage.
-set -u
+set -uf
 
 usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0" >&2; exit 2; }
-[ $# -ge 7 ] || usage
+[ $# -ge 8 ] || usage
 repo=$1 pr=$2 sha=$3 method=$4 prefix=$5
 shift 5
-[ "$1" = -- ] || usage
+required=
+while [ $# -gt 0 ] && [ "$1" != -- ]; do
+  [ -n "$1" ] || usage
+  required="${required}${required:+
+}$1"
+  shift
+done
+[ -n "$required" ] && [ $# -ge 2 ] || usage
 shift
 case $method in --merge | --squash | --rebase) ;; *) usage ;; esac
 [ -n "$prefix" ] || usage
@@ -27,6 +35,16 @@ poll=${ORCH_POLL:-30}
 
 scripts=$(CDPATH= cd "$(dirname "$0")" && pwd) || exit 1
 checks_jq='.headRefOid, (.statusCheckRollup[] | "\(.__typename // "-") \(.status // "-") \(.conclusion // "-") \(.state // "-") \(.name // .context // "unnamed")")'
+check_required() (
+  IFS='
+'
+  set -- $required
+  printf '%s\n' "$checks" | sh "$scripts/ci-state.sh" checks "$@"
+)
+check_pr() {
+  current=$(gh pr view "$pr" --repo "$repo" --json headRefOid,isDraft --jq '"\(.headRefOid) \(.isDraft)"') || stop "couldn't read #$pr's draft state"
+  [ "$current" = "$sha false" ] || stop "#$pr is draft or its head is no longer the reviewed $sha"
+}
 
 reads=0
 while :; do
@@ -38,7 +56,8 @@ while :; do
   runs=$(gh run list --repo "$repo" --commit "$sha" --limit 1000 --json status,conclusion \
     --jq '.[] | "\(.status // "-") \(.conclusion // "-")"') || stop "couldn't read CI runs for $sha"
   [ "$(printf '%s\n' "$runs" | sed '/^$/d' | wc -l)" -lt 1000 ] || stop "too many CI runs to verify all of them"
-  bad=$(printf '%s\n' "$checks" | sh "$scripts/ci-state.sh" checks); check_state=$?
+  check_pr
+  bad=$(check_required); check_state=$?
   [ "$check_state" -ne 3 ] || stop "checks didn't pass on $sha: $bad"
   bad=$(printf '%s\n' "$runs" | sh "$scripts/ci-state.sh" runs); run_state=$?
   [ "$run_state" -ne 3 ] || stop "CI didn't pass on $sha: $bad"
@@ -54,6 +73,7 @@ while :; do
 done
 
 "$@" || stop "the precondition command refused the merge"
+check_pr
 
 if [ "$method" = --rebase ]; then
   gh pr merge "$pr" --repo "$repo" "$method" --match-head-commit "$sha" || stop "gh pr merge failed"

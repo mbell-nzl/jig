@@ -17,6 +17,13 @@ all were clean at the commits above when read on 2026-12-14. `gh` flags and
 JSON fields were checked against `gh` 2.92.0's help and a merged fid PR;
 `git merge-tree --write-tree` against git 2.56.1.
 
+Round 2 also uses source 2's
+`cmd/fid/testdata/approval-display/current-show.json` (`issue.show`, same
+commit and MIT licence) for `tests/fixtures/orchestrate/fid-show.json`.
+Only the task ID, current issue lane, hand-off ID, PR URL and head were
+changed to the scratch test's identities. The hand-off keeps fid's shape,
+with no invented `handoff.lane`; the gate reads `issue.lane`.
+
 ## What was taken, changed and why
 
 | Part | From | Taken and changed |
@@ -86,6 +93,13 @@ limit allows at most two Opus sessions beside the orchestrator's own (O629).
 It belongs in Mark's **orchestration doc**, under Sessions.
 
 ## Use
+
+- 2026-12-15: PR #18 fix round 2 tests the copy helper itself under
+  inherited git settings, escaping ledger links and diverging branches;
+  named checks arriving late, push-event jobs, draft withdrawal and bound
+  hand-offs; both loop worktrees with the real review checkout; failed
+  status reads; strict repository/SHA queries and the 1,000-run limit;
+  and the suite under a symlinked `TMPDIR`. These remain scratch trials.
 
 - 2026-12-15: PR #18 fix round 1 adds raw-state CI regressions, a hold
   placed during the CI wait, exact-commit restart and worktree checks, current
