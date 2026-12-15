@@ -33,7 +33,7 @@ Before writing a decision message, read
 [catch-up's design-call format](../catch-up/design-call.md). Use it with
 these interview details:
 
-1. Label `Decision N of M — <title>`, separate from preceding information.
+1. Start the message with the label `Decision N of M — <title>`.
 2. Give your pick a rough confidence and say what is uncertain.
 3. Before the question, list minor items as **Settled unless you veto**.
    Keep this short; a choice that changes the design needs its own decision.

@@ -4,13 +4,13 @@
 
 | # | Source | Commit | Licence |
 |---|---|---|---|
-| 1 | jig: `AGENTS.md`, `docs/plan/v0.1.0.md` and `docs/briefs/{grill,own-words,plan-work}.md` | `f01a16c3b6eb29c549ae25afbb37b8af5a2a8fd4` | MIT; see [LICENSE](../../LICENSE) |
+| 1 | jig: `AGENTS.md`, `docs/plan/v0.1.0.md` and `docs/briefs/{grill,own-words,plan-work}.md` | `f01a16c3b6eb29c549ae25afbb37b8af5a2a8fd4` | MIT (jig's root `LICENSE`) |
 | 2 | fid: `docs/reset/2026-12-13-jig-skills-review.md`, decision 3 and "Revisions after Mark's first read"; `cmd/fid/{answer,status}.go`, `cmd/fid/waiting_test.go`, `cmd/fid/testdata/waiting/status.txt` and the waiting/answers section in `docs/specs/06_DESIGN_PLAN_CLI.md` | `226f8f495b818038d9528c1e3423fde2f4fb74e0` | MIT; fid's `LICENSE` |
 | 3 | Matt Pocock, `mattpocock/skills`: `skills/productivity/grilling/SKILL.md` and `skills/engineering/domain-modeling/{SKILL.md,ADR-FORMAT.md,GLOSSARY-FORMAT.md}` | `8497ce434abe59d36dc159ef47d46b4f84912c4f` | MIT, Matt Pocock; notice below |
 | 4 | Mark's installed `grill-with-docs`: `SKILL.md`, `ADR-FORMAT.md` and `CONTEXT-FORMAT.md`, matching Matt Pocock's `skills/engineering/grill-with-docs/` | `e7df78bb81da39c537be810e622d2b90bbdc7dc5` (exact upstream match for all three files) | MIT, Matt Pocock; licence checked at this commit; notice below |
 | 5 | Addy Osmani, `addyosmani/agent-skills`: `skills/interview-me/SKILL.md` | `57d90c8b288b6d87787e6451f24af6e095ef4488` | MIT, Addy Osmani; notice below |
 | 6 | V1: `project-docs/skills/domain-language-grill/SKILL.md`, with `THIRD_PARTY_NOTICES.md` | `8fdd7d22c80ec508646ce53d0fae112f5b9216a2` | MIT; V1's `LICENSE` and Matt Pocock notice in `THIRD_PARTY_NOTICES.md` |
-| 7 | jig: `skills/catch-up/design-call.md` and `docs/briefs/consistency.md` | `dab44bcacac37eb0083b43a16b041c1969c3c426` | MIT; see [LICENSE](../../LICENSE) |
+| 7 | jig: `skills/catch-up/design-call.md` and `docs/briefs/consistency.md` | `dab44bcacac37eb0083b43a16b041c1969c3c426` | MIT (jig's root `LICENSE`) |
 
 Sources 1 to 6 read on 2026-12-13; source 7 on 2026-12-15.
 `external/` is the documented checkout at
