@@ -5,9 +5,11 @@
 # request's head to finish, then merges only if the head is still
 # <reviewed-head>, every check and workflow run finished without failure,
 # and each named check succeeded in a pull_request run on that head. Take the required
-# names from the orchestration doc. Refuses draft PRs and a head shared by
+# names from the orchestration doc; each must be nonblank and on one line.
+# Run from the project's checkout; the PR must target the default branch
+# named by origin/HEAD. Refuses draft PRs and a head shared by
 # another open PR. After the comment, runs the precondition, checks the draft
-# state and expiry, then requests the merge; a failure stops it.
+# state, target branch and expiry, then requests the merge; a failure stops it.
 # Pins the merge to that head. <prefix> names the delegation: it is the
 # merge commit's body and starts a comment posted before requesting the merge.
 # --until is the delegation's last local calendar date, inclusive. The command
@@ -27,7 +29,9 @@ repo=$1 pr=$2 sha=$3 method=$4 prefix=$5
 shift 5
 required=
 while [ $# -gt 0 ] && [ "$1" != -- ]; do
-  [ -n "$1" ] || usage
+  case $1 in *'
+'*) usage ;; esac
+  printf '%s\n' "$1" | grep -q '[^[:space:]]' || usage
   required="${required}${required:+
 }$1"
   shift
@@ -40,6 +44,8 @@ stop() { echo "not merged: $*"; exit 1; }
 poll=${ORCH_POLL:-30}
 
 scripts=$(CDPATH= cd "$(dirname "$0")" && pwd) || exit 1
+default=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD) || stop "couldn't read the default branch from origin/HEAD"
+case $default in origin/?*) default=${default#origin/} ;; *) stop "origin/HEAD must name an origin branch" ;; esac
 checks_jq='.headRefOid, (.statusCheckRollup[] | "\(.__typename // "-") \(.status // "-") \(.conclusion // "-") \(.state // "-") \(.name // .context // "unnamed")")'
 check_required() (
   IFS='
@@ -53,8 +59,8 @@ check_expiry() {
     stop "the delegation expired after $until"
 }
 check_pr() {
-  current=$(gh pr view "$pr" --repo "$repo" --json headRefOid,isDraft --jq '"\(.headRefOid) \(.isDraft)"') || stop "couldn't read #$pr's draft state"
-  [ "$current" = "$sha false" ] || stop "#$pr is draft or its head is no longer the reviewed $sha"
+  current=$(gh pr view "$pr" --repo "$repo" --json headRefOid,isDraft,baseRefName --jq '"\(.headRefOid) \(.isDraft) \(.baseRefName)"') || stop "couldn't read #$pr's head, draft state and target branch"
+  [ "$current" = "$sha false $default" ] || stop "#$pr is draft, its head is no longer the reviewed $sha, or its target is not the default branch $default"
 }
 
 check_expiry

@@ -87,10 +87,12 @@ major finding.
 A PR is ready when its reviews are done, every finding is fixed or answered,
 and CI passed on the reviewed head.
 
-1. Before naming a merge order, fetch every ready PR's head and run
+1. Before naming a merge order, fetch every open PR's head and run
    `scripts/rehearse.sh origin/<default> <head>...` in the proposed order.
    Pick the order that lands any conflict on the PR cheapest to fix and
-   review again. Rehearse again when another PR becomes ready.
+   review again, including PRs still under review. Rehearse again when an
+   open PR's head or readiness changes. Merge only ready PRs in that order;
+   wait if an earlier PR still needs review or CI.
 2. The person merges, unless a delegation covers the PR: report with
    catch-up, whose merge command is pinned to the reviewed head, in one
    gated line with the approval when the person approves too.
@@ -113,6 +115,14 @@ and CI passed on the reviewed head.
    `sh <scripts>/after-merge.sh <repo> <pr> <required-push-check>... > .orchestration/watch-<pr>-<run>.log 2>&1 & pid=$!; echo "$pid" > .orchestration/watch-<pr>-<run>.pid; wait "$pid"`.
    Take the push check names from the orchestration doc too; each must
    succeed in a push run on the default branch.
+   Without `python3`, follow the watcher's steps by hand: confirm the merge
+   targeted the default branch, wait for all CI runs on its exact merge
+   commit to finish without failure and every required push check to
+   succeed, then fetch. Stop if `origin/<default>` moved
+   past that commit, the checkout is on another branch, or
+   `git status --porcelain --untracked-files=all` fails or shows changes.
+   Fast-forward with `git merge --ff-only --no-overwrite-ignore <merge-commit>`
+   and check the checkout is clean at that commit.
    Check the result before removing the task's worktrees.
 
 Done when the PR has merged with CI passing, or the person has it as

@@ -94,6 +94,13 @@ It belongs in Mark's **orchestration doc**, under Sessions.
 
 ## Use
 
+- 2026-12-15: PR #18 fix round 5 rehearses every open PR and adds a manual
+  path when Python is absent. Scratch regressions cover retargeted PRs,
+  non-default merges, blank or multi-line check names, hidden untracked
+  files, copy paths containing `..`, an empty loop pin, global git hooks
+  and a missing required check with a multi-argument precondition. The suite
+  isolates HOME, XDG config and system git config. These remain scratch trials.
+
 - 2026-12-15: PR #18 fix round 4 adds scratch regressions for a hold or
   expiry during the delegation comment, expiry during the precondition,
   open PRs sharing a head, merge-parent loop comparisons over 100 files

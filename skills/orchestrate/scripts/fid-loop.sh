@@ -37,7 +37,7 @@ when_approved= expected=
 while [ $# -gt 0 ]; do
   case $1 in
     --when-approved) when_approved=1; shift ;;
-    --at) [ $# -ge 2 ] || usage; expected=$2; shift 2 ;;
+    --at) [ $# -ge 2 ] && [ -n "$2" ] || usage; expected=$2; shift 2 ;;
     -*) usage ;;
     *) break ;;
   esac
@@ -84,7 +84,7 @@ fi
 git -C "$root" fetch -q origin || stop "git fetch failed"
 if [ -n "$expected" ]; then
   [ "$(git -C "$root" rev-parse origin/HEAD)" = "$expected" ] || stop "origin/HEAD moved on from $expected during the fetch"
-  status=$(git -C "$root" status --porcelain) || stop "couldn't read main checkout status"
+  status=$(git -C "$root" status --porcelain --untracked-files=all) || stop "couldn't read main checkout status"
   [ "$(git -C "$root" rev-parse HEAD)" = "$expected" ] && [ -z "$status" ] || stop "main checkout is no longer clean at $expected"
 fi
 if [ ! -d "$worktree" ]; then

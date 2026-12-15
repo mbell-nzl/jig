@@ -2,7 +2,7 @@
 # Usage: fid-copy.sh <dir> [command [arg...]]
 #
 # With fid. Run from the project's checkout. Every call makes a fresh copy
-# in <dir>/repo; <dir> must not exist, and no part of its path may be a link.
+# in <dir>/repo; <dir> must not exist, and its path must have no links or '..'.
 # The destination must be outside this repository's git common directory.
 # Refuses while the ledger is being written or changes during the copy.
 # Run with no loop or fid command running. The command runs in
@@ -36,6 +36,8 @@ stop() { echo "no copy: $*"; exit 1; }
 dir=$(python3 -I - "$dir" <<'PY'
 import pathlib, sys
 p = pathlib.Path(sys.argv[1]).absolute()
+if ".." in p.parts:
+    sys.exit("copy path contains '..'")
 if any(x.is_symlink() for x in (p, *p.parents)):
     sys.exit("copy path contains a link")
 if p.exists():

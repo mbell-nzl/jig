@@ -3,10 +3,12 @@
 #
 # Run from the project's main checkout. Waits for the pull request to merge,
 # then for all CI runs on the merge commit to finish, with at least one
-# success and every named check successful in the base branch's push runs,
-# then fetches and fast-forwards the clean checkout to that exact
-# commit. Stops if the base branch moved on. When the merge
-# changed loops/, it stops before the fast-forward: restart any loop by hand.
+# success and every named check successful in the default branch's push runs,
+# then fetches and fast-forwards the clean checkout to that exact commit.
+# Refuses a PR targeting any other branch (default is named by origin/HEAD).
+# Each check name must be nonblank and on one line. Stops if the base branch
+# moved on. When the merge changed loops/, it stops before the fast-forward:
+# restart any loop by hand.
 # With fid: pass --fid only for a merge the person approved; it checks the
 # current approval came first. With both flags, the task must belong to the
 # loop's epic. --loop restarts it with fid-loop.sh in the watched repository.
@@ -43,12 +45,18 @@ done
 [ $# -ge 3 ] || usage
 repo=$1 pr=$2
 shift 2
-for required in "$@"; do [ -n "$required" ] || usage; done
+for required in "$@"; do
+  case $required in *'
+'*) usage ;; esac
+  printf '%s\n' "$required" | grep -q '[^[:space:]]' || usage
+done
 case $task in *[!A-Za-z0-9-]*) usage ;; esac
 case $epic in *[!A-Za-z0-9-]*) usage ;; esac
 stop() { echo "stopped: $*"; exit 1; }
 poll=${ORCH_POLL:-30}
 root=$(git rev-parse --show-toplevel) || stop "not in a git checkout"
+default=$(git -C "$root" symbolic-ref --quiet --short refs/remotes/origin/HEAD) || stop "couldn't read the default branch from origin/HEAD"
+case $default in origin/?*) default=${default#origin/} ;; *) stop "origin/HEAD must name an origin branch" ;; esac
 scripts=$(CDPATH= cd "$(dirname "$0")" && pwd) || exit 1
 
 reads=0
@@ -59,6 +67,7 @@ while :; do
 $line
 EOF
   [ -n "$base" ] || stop "unexpected reply for #$pr: $line"
+  [ "$base" = "$default" ] || stop "#$pr targets $base, not the default branch $default"
   case $state in
     MERGED) [ "$commit" != - ] || stop "merge has no commit yet"; break ;;
     CLOSED) stop "#$pr was closed without merging" ;;
@@ -128,14 +137,14 @@ if [ "$merge_loops" -eq 1 ] || [ "$checkout_loops" -eq 1 ]; then
   stop "the merge changed loops/: the checkout isn't fast-forwarded. Once no loop is running, run 'git merge --ff-only --no-overwrite-ignore origin/$base' and restart the loop by hand"
 fi
 branch=$(git -C "$root" symbolic-ref -q --short HEAD)
-status=$(git -C "$root" status --porcelain) || stop "couldn't read checkout status"
+status=$(git -C "$root" status --porcelain --untracked-files=all) || stop "couldn't read checkout status"
 if [ "$branch" = "$base" ] && [ -z "$status" ]; then
   git -C "$root" merge -q --ff-only --no-overwrite-ignore "$commit" || stop "the fast-forward to $commit failed"
   echo "fast-forwarded to $(git -C "$root" rev-parse --short HEAD)"
 else
   stop "checkout not fast-forwarded: it is on ${branch:-a detached head}, not $base, or has changes"
 fi
-status=$(git -C "$root" status --porcelain) || stop "couldn't read checkout status after the fast-forward"
+status=$(git -C "$root" status --porcelain --untracked-files=all) || stop "couldn't read checkout status after the fast-forward"
 [ "$(git -C "$root" rev-parse HEAD)" = "$commit" ] && [ -z "$status" ] || stop "checkout changed after the fast-forward"
 
 [ -n "$worktree" ] || exit 0

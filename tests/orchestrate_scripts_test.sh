@@ -24,6 +24,14 @@ T=$(cd "$T" && pwd -P) || exit 1
 trap 'rm -rf "$T"' EXIT
 case $T in *:*) echo "scratch root contains ':'; choose another TMPDIR" >&2; exit 1 ;; esac
 cd "$T" || exit 1
+HOME=$T/home
+XDG_CONFIG_HOME=$T/config
+export HOME XDG_CONFIG_HOME
+mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$T/git-bin" || exit 1
+# Scripts clear inherited GIT_* settings too. Keep system config out even
+# after their re-exec; HOME and XDG_CONFIG_HOME cover global config.
+printf '#!/bin/sh\nGIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_SYSTEM=/dev/null exec "%s" "$@"\n' "$(command -v git)" > "$T/git-bin/git"
+chmod +x "$T/git-bin/git"
 GIT_CEILING_DIRECTORIES=$T
 GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@invalid GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@invalid
 export GIT_CEILING_DIRECTORIES GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
@@ -54,7 +62,7 @@ printf '%s\n' "$*" >> "$STUB/gh.log"
 case $key in
   gh-pr-view-comments) expected_jq='.comments[] | [.url, .body] | @tsv' ;;
   gh-pr-view-headRefOid,statusCheckRollup) expected_jq='.headRefOid, (.statusCheckRollup[] | "\(.__typename // "-") \(.status // "-") \(.conclusion // "-") \(.state // "-") \(.name // .context // "unnamed")")' ;;
-  gh-pr-view-headRefOid,isDraft) expected_jq='"\(.headRefOid) \(.isDraft)"' ;;
+  gh-pr-view-headRefOid,isDraft,baseRefName) expected_jq='"\(.headRefOid) \(.isDraft) \(.baseRefName)"' ;;
   gh-pr-view-state,mergeCommit) expected_jq='"\(.state) \(.mergeCommit.oid // "-")"' ;;
   gh-pr-view-state,mergeCommit,mergedAt,baseRefName) expected_jq='"\(.state) \(.mergeCommit.oid // "-") \(.mergedAt // "-") \(.baseRefName)"' ;;
   gh-pr-view-headRefOid) expected_jq='.headRefOid' ;;
@@ -109,6 +117,10 @@ fi
 if [ -e "$STUB/hold-during-comment" ] && [ "$key" = gh-pr-comment ]; then
   cp "$STUB/hold-during-comment" "$STUB/fid-status.1"
 fi
+if [ -e "$STUB/retarget-during-comment" ] && [ "$key" = gh-pr-comment ]; then
+  sed 's/ main$/ release/' "$STUB/gh-pr-view-headRefOid,isDraft,baseRefName.1" > "$STUB/retargeted"
+  mv "$STUB/retargeted" "$STUB/gh-pr-view-headRefOid,isDraft,baseRefName.1"
+fi
 if [ -e "$STUB/expire-during-comment" ] && [ "$key" = gh-pr-comment ]; then
   echo 2100-01-01 > "$STUB/today"
 fi
@@ -116,7 +128,7 @@ exit "$(cat "$STUB/$key.$n.rc" 2>/dev/null || echo 0)"
 EOF
 sed 's/key="gh-\$1-\$2"/key="fid-$1"; [ "$1" != show ] || key="$key-$2"/; s/gh\.log/fid.log/; s/stub gh/stub fid/' "$T/bin/gh" > "$T/bin/fid"
 chmod +x "$T/bin/gh" "$T/bin/fid"
-PATH=$T/bin:$PATH
+PATH=$T/bin:$T/git-bin:$PATH
 export PATH
 [ "$(command -v gh)" = "$T/bin/gh" ] && [ "$(command -v fid)" = "$T/bin/fid" ] || {
   echo "gh and fid must resolve to the scratch stubs" >&2; exit 1;
@@ -225,6 +237,12 @@ git init -q -b main "$T/rh"
   git checkout -qb p1 && printf 'A\nb\n' > f && git commit -qam p1 &&
   git checkout -q main && git checkout -qb p2 && printf 'X\nb\n' > f && git commit -qam p2 &&
   git checkout -q main && git checkout -qb p3 && echo g > g && git add g && git commit -qm p3 && git checkout -q main )
+mkdir "$T/system-hooks"
+printf '#!/bin/sh\necho ran > "%s"\n' "$T/system-hook-ran" > "$T/system-hooks/post-checkout"
+chmod +x "$T/system-hooks/post-checkout"
+printf '[core]\n\thooksPath = %s\n' "$T/system-hooks" > "$T/system.gitconfig"
+GIT_CONFIG_SYSTEM=$T/system.gitconfig GIT_CONFIG_NOSYSTEM=0 git -C "$T/rh" checkout -q main
+check "fixture git calls ignore a system-config post-checkout hook" '[ $? -eq 0 ] && [ ! -e "$T/system-hook-ran" ]'
 before=$(git -C "$T/rh" for-each-ref | git hash-object --stdin)
 (cd "$T/rh" && sh "$S/rehearse.sh" main p1 p3) > "$T/out"
 check "rehearse: clean heads" '[ $? -eq 0 ] && [ "$(cat "$T/out")" = "clean p1
@@ -241,9 +259,11 @@ check "rehearse changes no ref, checkout or file" \
 check "rehearse refuses an unknown commit" '[ $? -eq 2 ]'
 
 ### merge-when-green.sh: gh emits raw fields, never classified states.
+project mg
+cd "$T/mg" || exit 1
 H=1111111111111111111111111111111111111111
 K=gh-pr-view-headRefOid,statusCheckRollup
-D=gh-pr-view-headRefOid,isDraft
+D=gh-pr-view-headRefOid,isDraft,baseRefName
 W=gh-run-list-status,conclusion,event,databaseId
 ORCH_WAIT=3
 export ORCH_WAIT
@@ -251,7 +271,7 @@ merge_fixture() {
   answer "$K" 1 "$H
 CheckRun COMPLETED SUCCESS - tests"
   echo "$H" > "$STUB/expected-sha"
-  answer "$D" 1 "$H false"
+  answer "$D" 1 "$H false main"
   answer "$W" 1 'completed success'
   answer gh-pr-merge 1 ''
   answer gh-pr-view-state,mergeCommit 1 'MERGED abc123'
@@ -259,6 +279,50 @@ CheckRun COMPLETED SUCCESS - tests"
   answer gh-pr-list-number,headRefOid 1 "9 $H"
 }
 merge_now() { sh "$S/merge-when-green.sh" --until 2099-12-31 o/r 9 "$H" --merge prefix tests -- true; }
+fresh missing-required-check
+sh "$S/merge-when-green.sh" --until 2099-12-31 o/r 9 "$H" --merge prefix -- sh -c 'echo ran > "$STUB/precondition-ran"' > "$T/out" 2>&1
+check "missing required check refuses with usage before GitHub or a multi-argument precondition" '[ $? -eq 2 ] && has "$T/out" "^Usage: merge-when-green.sh " && [ ! -s "$STUB/gh.log" ] && [ ! -e "$STUB/precondition-ran" ]'
+for malformed in empty spaces newline multiline trailing-newline; do
+  fresh "merge-check-$malformed"
+  merge_fixture
+  case $malformed in
+    empty) name='' ;;
+    spaces) name=' 	 ' ;;
+    newline) name='
+' ;;
+    multiline) name='missing
+tests' ;;
+    trailing-newline) name='tests
+' ;;
+  esac
+  sh "$S/merge-when-green.sh" --until 2099-12-31 o/r 9 "$H" --merge prefix "$name" -- true > "$T/out" 2>&1
+  check "merge refuses a $malformed check argument before GitHub" '[ $? -eq 2 ] && has "$T/out" "^Usage: merge-when-green.sh " && [ ! -s "$STUB/gh.log" ]'
+done
+for moment in before during comment; do
+  fresh "retarget-$moment"
+  merge_fixture
+  case $moment in
+    before) answer "$D" 1 "$H false release" ;;
+    during)
+      answer "$W" 1 'in_progress -'
+      answer "$D" 2 "$H false release" ;;
+    comment) touch "$STUB/retarget-during-comment" ;;
+  esac
+  merge_now > "$T/out" 2>&1
+  rc=$?
+  check "retarget $moment the CI wait prevents merge" '[ $rc -eq 1 ] && has "$T/out" "not the default branch main" && ! has "$STUB/gh.log" "pr merge"'
+  if [ "$moment" = comment ]; then
+    check "retarget regression changes the base during the posted comment" 'has "$STUB/gh.log" "pr comment" && [ "$(cat "$STUB/$D.count")" -eq 2 ]'
+  fi
+done
+fresh merge-trunk
+merge_fixture
+git update-ref refs/remotes/origin/trunk HEAD
+git remote set-head origin trunk
+answer "$D" 1 "$H false trunk"
+merge_now > "$T/out" 2>&1
+check "merge accepts the default branch from origin/HEAD when it is trunk" '[ $? -eq 0 ] && has "$STUB/gh.log" "pr merge"'
+git remote set-head origin main
 fresh green
 merge_fixture
 answer "$K" 1 "$H
@@ -422,12 +486,12 @@ for moment in before during after; do
   fresh "draft-$moment"
   merge_fixture
   case $moment in
-    before) answer "$D" 1 "$H true" ;;
+    before) answer "$D" 1 "$H true main" ;;
     during)
       answer "$W" 1 'in_progress -'
       answer "$W" 2 'completed success'
-      answer "$D" 2 "$H true" ;;
-    after) answer "$D" 2 "$H true" ;;
+      answer "$D" 2 "$H true main" ;;
+    after) answer "$D" 2 "$H true main" ;;
   esac
   merge_now > "$T/out"
   check "draft placed $moment the CI wait stops merge" '[ $? -eq 1 ] && ! has "$STUB/gh.log" "pr merge" && has "$T/out" draft'
@@ -587,7 +651,7 @@ merge_fixture
 sh "$S/merge-when-green.sh" --until 2099-12-31 o/r 9 "$H" --merge prefix tests -- sh -c 'echo precondition >> "$STUB/gh.log"' > "$T/out" 2>&1
 rc=$?
 awk '/^pr comment / { last=1; next } last { print; if (/^pr merge /) exit }' "$STUB/gh.log" > "$T/final-order"
-check "only the precondition and draft read follow the comment before the pinned merge" '[ $rc -eq 0 ] && [ "$(wc -l < "$T/final-order")" -eq 3 ] && [ "$(head -n 1 "$T/final-order")" = precondition ] && sed -n 2p "$T/final-order" | grep -q "headRefOid,isDraft" && tail -n 1 "$T/final-order" | grep -q "^pr merge "'
+check "only the precondition and head/draft/base read follow the comment before the pinned merge" '[ $rc -eq 0 ] && [ "$(wc -l < "$T/final-order")" -eq 3 ] && [ "$(head -n 1 "$T/final-order")" = precondition ] && sed -n 2p "$T/final-order" | grep -q "headRefOid,isDraft,baseRefName" && tail -n 1 "$T/final-order" | grep -q "^pr merge "'
 for problem in handoff unlisted judge; do
   fresh "precondition-$problem"
   merge_fixture
@@ -602,10 +666,26 @@ for problem in handoff unlisted judge; do
 done
 
 ### after-merge.sh
+cd "$T" || exit 1
 P=gh-pr-view-state,mergeCommit,mergedAt,baseRefName
 R=gh-run-list-status,conclusion,event,databaseId,headBranch
 J=gh-api---paginate
 project am
+for malformed in empty spaces newline multiline trailing-newline; do
+  fresh "watcher-check-$malformed"
+  case $malformed in
+    empty) name='' ;;
+    spaces) name=' 	 ' ;;
+    newline) name='
+' ;;
+    multiline) name='missing
+quality' ;;
+    trailing-newline) name='quality
+' ;;
+  esac
+  (cd "$T/am" && sh "$S/after-merge.sh" --loop .orchestration/wt E-1 o/r 5 "$name") > "$T/out" 2>&1
+  check "after-merge refuses a $malformed check argument before GitHub or restart" '[ $? -eq 2 ] && has "$T/out" "^Usage: after-merge.sh " && [ ! -s "$STUB/gh.log" ] && [ ! -d "$T/am/.orchestration/wt" ]'
+done
 for empty in fid worktree epic; do
   fresh "empty-watcher-$empty"
   (
@@ -623,6 +703,33 @@ answer "$P" 1 'CLOSED - - main'
 (cd "$T/am" && sh "$S/after-merge.sh" o/r 5 quality) > "$T/out"
 check "after-merge stops on a PR closed unmerged" '[ $? -eq 1 ] && has "$T/out" "closed without merging"'
 M=$(upstream am docs.md text)
+for moment in open merged; do
+  project "am-release-$moment"
+  checkout=$T/am-release-$moment
+  git -C "$checkout" checkout -qb release
+  git -C "$checkout" push -q origin release
+  was=$(git -C "$checkout" rev-parse HEAD)
+  fresh "watcher-release-$moment"
+  answer "$P" 1 "OPEN - - release"
+  if [ "$moment" = merged ]; then
+    answer "$P" 1 "MERGED $was 2026-12-14T10:00:05Z release"
+    printf 'completed success push 41 release\n' > "$STUB/$R.1"
+  fi
+  (cd "$checkout" && sh "$S/after-merge.sh" --loop .orchestration/wt E-1 o/r 5 quality) > "$T/out" 2>&1
+  check "after-merge refuses a $moment PR targeting release before accepting push CI" '[ $? -eq 1 ] && has "$T/out" "not the default branch main" && [ ! -e "$STUB/$R.count" ] && [ "$(git -C "$checkout" rev-parse HEAD)" = "$was" ] && [ ! -d "$checkout/.orchestration/wt" ]'
+done
+project am-trunk
+checkout=$T/am-trunk
+M_trunk=$(upstream am-trunk docs.md trunk-merge)
+git -C "$checkout-up" push -q origin main:trunk
+git -C "$checkout" fetch -q origin
+git -C "$checkout" branch -m main trunk
+git -C "$checkout" remote set-head origin trunk
+fresh watcher-trunk
+answer "$P" 1 "MERGED $M_trunk 2026-12-14T10:00:05Z trunk"
+printf 'completed success push 41 trunk\n' > "$STUB/$R.1"
+(cd "$checkout" && sh "$S/after-merge.sh" o/r 5 quality) > "$T/out" 2>&1
+check "after-merge accepts push CI and fast-forwards on the default branch trunk" '[ $? -eq 0 ] && [ "$(git -C "$checkout" rev-parse HEAD)" = "$M_trunk" ] && has "$T/out" fast-forwarded'
 fresh merged
 answer "$P" 1 'OPEN - - main'
 answer "$P" 2 "MERGED $M 2026-12-14T10:00:05Z main"
@@ -735,12 +842,25 @@ answer "$R" 2 'completed success ci'
 check "after-merge waits through skipped-only runs" '[ $? -eq 0 ] && [ "$(cat "$STUB/$R.count")" -eq 2 ] && [ "$(git -C "$T/am" rev-parse HEAD)" = "$M" ]'
 M=$(upstream am docs.md checkout-guards)
 was=$(git -C "$T/am" rev-parse HEAD)
-for problem in dirty branch diverged status-failed status-after-ff-failed moved; do
+for problem in dirty hidden-untracked late-hidden-untracked branch diverged status-failed status-after-ff-failed moved; do
   fresh "checkout-$problem"
   answer "$P" 1 "MERGED $M 2026-12-14T12:00:00Z main"
   answer "$R" 1 'completed success ci'
   case $problem in
     dirty) echo local > "$T/am/untracked" ;;
+    hidden-untracked)
+      git -C "$T/am" config status.showUntrackedFiles no
+      echo local > "$T/am/untracked" ;;
+    late-hidden-untracked)
+      git -C "$T/am" config status.showUntrackedFiles no
+      REAL_GIT=$(command -v git)
+      export REAL_GIT
+      cat > "$T/bin/git" <<'EOF'
+#!/bin/sh
+"$REAL_GIT" "$@" || exit $?
+case " $* " in *' merge -q --ff-only '*) echo late > untracked ;; esac
+EOF
+      chmod +x "$T/bin/git" ;;
     branch) git -C "$T/am" checkout -qb other ;;
     diverged) echo local > "$T/am/local"; git -C "$T/am" add local; git -C "$T/am" commit -qm local ;;
     moved) newer=$(upstream am docs.md moved-on) ;;
@@ -764,13 +884,19 @@ EOF
   before=$(git -C "$T/am" rev-parse HEAD)
   (cd "$T/am" && sh "$S/after-merge.sh" --loop .orchestration/wt E-1 o/r 7 quality) > "$T/out" 2>&1
   rc=$?
-  if [ "$problem" = status-after-ff-failed ]; then
+  if [ "$problem" = late-hidden-untracked ]; then
+    check "an untracked file appearing after ff stops restart despite git config" '[ $rc -eq 1 ] && has "$T/out" "checkout changed after" && [ -f "$T/am/untracked" ] && [ ! -d "$T/am/.orchestration/wt" ]'
+  elif [ "$problem" = status-after-ff-failed ]; then
     check "failed status after ff stops restart" '[ $rc -eq 1 ] && has "$T/out" "couldn.t read checkout status" && [ ! -d "$T/am/.orchestration/wt" ]'
   else
     check "after-merge stops without restart when checkout is $problem" '[ $rc -eq 1 ] && [ "$(git -C "$T/am" rev-parse HEAD)" = "$before" ] && [ ! -d "$T/am/.orchestration/wt" ]'
   fi
   case $problem in
     dirty) rm "$T/am/untracked" ;;
+    hidden-untracked | late-hidden-untracked)
+      rm "$T/am/untracked"
+      git -C "$T/am" config --unset status.showUntrackedFiles
+      [ "$problem" != late-hidden-untracked ] || rm "$T/bin/git" ;;
     branch) git -C "$T/am" checkout -q main ;;
     diverged) git -C "$T/am" checkout -q --detach "$was"; git -C "$T/am" branch -f main "$was"; git -C "$T/am" checkout -q main ;;
     status-*) rm "$T/bin/git" ;;
@@ -928,6 +1054,17 @@ print("epic", os.environ["LOOP_EPIC"], "repo", os.environ["LOOP_GH_REPO"], "back
 raise SystemExit(3)
 EOF
 git -C "$T/fl" commit -qam loop && git -C "$T/fl" push -q origin main
+fresh loop-empty-pin
+(cd "$T/fl" && LOOP_GH_REPO=o/r sh "$S/fid-loop.sh" --at '' .orchestration/wt/empty-pin E-current) > "$T/out" 2>&1
+check "fid-loop refuses an empty explicit pin before starting" '[ $? -eq 2 ] && has "$T/out" "^Usage: fid-loop.sh " && [ ! -s "$STUB/gh.log" ] && [ ! -d "$T/fl/.orchestration/wt/empty-pin" ] && ! has "$T/out" "loop exit"'
+fresh loop-hidden-untracked
+pin=$(git -C "$T/fl" rev-parse HEAD)
+git -C "$T/fl" config status.showUntrackedFiles no
+echo local > "$T/fl/untracked"
+(cd "$T/fl" && LOOP_GH_REPO=o/r sh "$S/fid-loop.sh" --at "$pin" .orchestration/wt/hidden E-current) > "$T/out" 2>&1
+check "fid-loop refuses hidden untracked files at the pinned commit" '[ $? -eq 1 ] && has "$T/out" "no longer clean" && [ ! -d "$T/fl/.orchestration/wt/hidden" ] && ! has "$T/out" "loop exit"'
+rm "$T/fl/untracked"
+git -C "$T/fl" config --unset status.showUntrackedFiles
 for currency in stale missing current; do
   fresh "epic-$currency"
   answer "fid-show-E-$currency" 1 "{\"result\":{\"issue\":{\"id\":\"E-$currency\"},\"epic_approval\":{\"state\":\"$currency\",\"at\":\"2026-12-14T09:00:00Z\"}}}"
@@ -1062,17 +1199,19 @@ def snapshot():
             value = os.readlink(path) if stat.S_ISLNK(mode) else path.read_bytes() if stat.S_ISREG(mode) else None
             result[str(path.relative_to(root))] = (mode, value)
     return result
-for relative in (".git/fid/copy", ".git/new-parent/copy", ".git/fid/../copy"):
+for relative in (".git/fid/copy", ".git/new-parent/copy", ".git/new-parent/../../copy",
+                 ".git/fid/../copy"):
     before = snapshot()
     destination = root / relative
     result = subprocess.run(["sh", script, str(destination)], cwd=root, capture_output=True, text=True,
                             timeout=20)
     assert snapshot() == before, f"copy changed its source for {relative}"
-    assert result.returncode == 1 and "outside the git common directory" in result.stdout, result.stdout + result.stderr
+    reason = "copy path contains '..'" if ".." in destination.parts else "outside the git common directory"
+    assert result.returncode == 1 and reason in result.stdout + result.stderr, result.stdout + result.stderr
     assert not destination.exists()
-print("destinations inside git metadata refuse without changing any source entry")
+print("destinations inside git metadata or containing '..' refuse without changing any source entry")
 PY
-check "fid-copy refuses destinations inside the ledger or git common directory before any write" '[ $? -eq 0 ] && has "$T/out" "without changing any source entry"'
+check "fid-copy refuses git metadata and '..' paths before any source entry changes" '[ $? -eq 0 ] && has "$T/out" "without changing any source entry"'
 REAL_GIT=$(command -v git)
 REAL_CP=$(command -v cp)
 LIVE_LEDGER=$L
@@ -1315,9 +1454,21 @@ if [ "${1:-}" != --no-caller-probe ]; then
 import os, pathlib, subprocess, sys
 script, repository = sys.argv[1:]
 root = pathlib.Path(repository)
+caller_home = root.parent / "caller-home"
+caller_xdg = root.parent / "caller-config"
+hooks = root.parent / "caller-hooks"
+for path in (caller_home, caller_xdg / "git", hooks):
+    path.mkdir(parents=True)
+sentinel = root.parent / "caller-hook-ran"
+(hooks / "post-checkout").write_text('#!/bin/sh\necho ran >> "$CALLER_HOOK_SENTINEL"\n')
+(hooks / "post-checkout").chmod(0o755)
+config = f'[core]\n\thooksPath = {hooks}\n'
+(caller_home / ".gitconfig").write_text(config)
+(caller_xdg / "git/config").write_text(config)
 poison = root.parent / "poison.gitconfig"
 poison.write_text('[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = /nonexistent/signing\n')
-environment = dict(os.environ, GIT_DIR=str(root / ".git"), GIT_WORK_TREE=str(root),
+environment = dict(os.environ, HOME=str(caller_home), XDG_CONFIG_HOME=str(caller_xdg),
+                   CALLER_HOOK_SENTINEL=str(sentinel), GIT_DIR=str(root / ".git"), GIT_WORK_TREE=str(root),
                    GIT_COMMON_DIR=str(root / ".git"), GIT_INDEX_FILE=str(root / ".git/index"),
                    GIT_OBJECT_DIRECTORY=str(root / ".git/objects"), GIT_CALLER_SENTINEL="inherited",
                    GIT_CONFIG_GLOBAL=str(poison), GIT_CONFIG_SYSTEM=str(poison), GIT_CONFIG_NOSYSTEM="0",
@@ -1329,9 +1480,10 @@ result = subprocess.run(["sh", script, "--no-caller-probe"], cwd=root, env=envir
                         capture_output=True, text=True)
 assert snapshot() == before, "suite changed the caller's repository"
 assert result.returncode == 0, result.stdout + result.stderr
-print("caller repository unchanged; nested suite passed")
+assert not sentinel.exists(), "suite ran the caller's global post-checkout hook"
+print("caller repository unchanged; global hook did not run; nested suite passed")
 PY
-  check "suite drops all caller git settings and changes no caller file or object" '[ $? -eq 0 ] && has "$T/isolation-out" "caller repository unchanged"'
+  check "suite drops caller git settings and global hooks, changing no caller file or object" '[ $? -eq 0 ] && has "$T/isolation-out" "caller repository unchanged; global hook did not run"'
 fi
 
 ### Usage lines
