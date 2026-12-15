@@ -9,10 +9,12 @@ disable-model-invocation: true
 You coordinate; you never write the product's code. Every change, fixes
 included, comes from a fresh builder session.
 
-The scripts are in `scripts/` beside this file
-(`.agents/skills/orchestrate/scripts/` once installed). The shell entry
+The scripts guard the delegation's terms, the person's repository and ledger,
+plausible orchestrator mistakes, and GitHub and fid timing; they do not harden
+against deliberately hostile environment settings. They are in `scripts/`
+beside this file (`.agents/skills/orchestrate/scripts/` once installed). The shell entry
 points are `session.sh`, `post-once.sh`, `rehearse.sh`,
-`merge-when-green.sh`, `after-merge.sh` and the `fid-*.sh` scripts below.
+`merge-when-green.sh` and `after-merge.sh`.
 Run them with `sh`; without arguments each prints its usage. `ci-state.sh`
 is their shell helper. They use `gh`, for GitHub; on another host, take
 the same steps with its tools.
@@ -92,13 +94,18 @@ and CI passed on the reviewed head.
 2. The person merges, unless a delegation covers the PR: report with
    catch-up, whose merge command is pinned to the reviewed head, in one
    gated line with the approval when the person approves too.
-3. A delegated merge is never high-risk work. Run
-   `scripts/merge-when-green.sh` with the delegation's prefix, the required
-   PR check names from the orchestration doc and, after
-   `--`, a command that rechecks its terms immediately before the merge.
-   It requires each named check to succeed, every visible workflow run to
-   finish without failure on the reviewed head, and a ready PR. It pins
-   the merge to that head.
+3. A delegated merge is never high-risk work. Check its scope before starting
+   the wait. Run
+   `scripts/merge-when-green.sh --until <YYYY-MM-DD>` with the delegation's
+   end date and prefix, the required PR job names from the orchestration doc
+   and, after `--`, a command that rechecks its terms before the merge.
+   It requires each named job to succeed in a `pull_request` run on the
+   reviewed head, every visible workflow run to finish without failure on
+   that head, and a ready PR. It pins
+   the merge to that head, uses `--merge`, and posts the prefixed delegation
+   comment before requesting it. If any term cannot be checked by the script
+   or its precondition, wait without the merge step and check again by hand
+   after CI. Only then request the merge within the delegation.
 4. Once a merge is due, run `scripts/after-merge.sh` in the background: it
    waits for the merge and CI on it, then fast-forwards your checkout to
    that exact commit. Keep each watcher's output and process ID under
@@ -154,6 +161,8 @@ The orchestration doc gives each delegation a date, a scope and a prefix.
 
 ## With fid
 
+The `fid-*.sh` scripts are additional shell entry points; run them with `sh`.
+
 - Start from `fid status`; catch-up's With fid says how to report it and
   gives the person's commands. Read the ledger with `fid sql` when a command
   shows too little.
@@ -182,10 +191,11 @@ The orchestration doc gives each delegation a date, a scope and a prefix.
 - A delegated merge also needs a lane below Assured, approving required
   reviews, no merge hold, `fid status` listing the merge, and the judge's
   MERGE on the current hand-off. Pass
-  `-- sh <scripts>/fid-merge-ready.sh <task> <hand-off> <repo> <pr> <reviewed-head>` to
+  `-- sh <scripts>/fid-merge-ready.sh <task> <hand-off>` to
   `merge-when-green.sh` to recheck the hand-off, hold, listed merge and judge
-  after the CI wait, matching the repository, PR and reviewed head. The
-  person can stop a delegated merge by placing a fid hold; that check
+  after the CI wait. The merge script supplies its own repository, PR and
+  reviewed head through `ORCH_MERGE_REPO`, `ORCH_MERGE_PR` and
+  `ORCH_MERGE_HEAD`. The person can stop a delegated merge by placing a fid hold; that check
   immediately before the merge sees it. The judge's call stays sealed until
   the person's first call, so never tell the person one before then. Log each delegated
   merge, so comparisons of the person's calls with the judge's leave it out.
@@ -197,10 +207,11 @@ The orchestration doc gives each delegation a date, a scope and a prefix.
   give `scripts/fid-copy.sh <new-dir> <command> [args...]` one script that
   runs the new fid's `rebuild`, `status`, `export create` and
   `export validate` in order. Every call requires a fresh directory without
-  links. Install it with no loop or fid command running, and keep the old
-  binary. Rehearse a batch of the
-  person's commands on a copy the same way.
+  links or colons. Rehearse and install with no loop or fid command running,
+  and keep the old binary. Rehearse a batch of the person's commands on a
+  copy the same way.
 - `fid-approval.py` is an internal helper: run
-  `python3 <scripts>/fid-approval.py <approval|epic_approval> <issue-id>`
+  `python3 <scripts>/fid-approval.py approval <issue-id> <repo> <pr> <head>`
+  (or `epic_approval <issue-id>`)
   with that issue's `fid show --json` on stdin. It prints the approval
   state and timestamp.

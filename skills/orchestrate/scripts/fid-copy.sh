@@ -3,7 +3,8 @@
 #
 # With fid. Run from the project's checkout. Every call makes a fresh copy
 # in <dir>/repo; <dir> must not exist, and no part of its path may be a link.
-# Refuses while the ledger is being written. The command runs in
+# Refuses while the ledger is being written or changes during the copy.
+# Run with no loop or fid command running. The command runs in
 # <dir>/repo, with fid's user config and cache in <dir> (so no backup reaches
 # the real target), a gh that refuses (so nothing reaches GitHub) and pushes
 # disabled. Give paths in the command as absolute paths. Use it to rehearse
@@ -41,10 +42,35 @@ if p.exists():
 print(p)
 PY
 ) || stop "choose a new directory without links"
+case $dir in *:*) stop "copy path contains ':'; choose a path that can prefix PATH" ;; esac
 root=$(git rev-parse --show-toplevel) || stop "not in a git checkout"
 common=$(git rev-parse --path-format=absolute --git-common-dir) || stop "git 2.31 or later is needed"
 [ -d "$common/fid" ] || stop "no fid ledger in $common"
 [ ! -e "$common/fid/write.lock" ] || stop "the ledger is being written; try again once no loop or fid command is running"
+journal_state() {
+  python3 -I - "$common/fid/journal" <<'PY'
+import hashlib, os, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+digest = hashlib.sha256()
+digest.update(b"present" if root.exists() else b"missing")
+def unreadable(error):
+    raise error
+for directory, dirs, files in (os.walk(root, followlinks=False, onerror=unreadable) if root.exists() else ()):
+    dirs.sort()
+    for name in sorted(dirs + files):
+        path = pathlib.Path(directory) / name
+        digest.update(os.fsencode(str(path.relative_to(root))) + b"\0")
+        if path.is_symlink():
+            digest.update(b"link\0" + os.fsencode(os.readlink(path)) + b"\0")
+        elif path.is_file():
+            with path.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(65536), b""):
+                    digest.update(chunk)
+            digest.update(b"\0")
+print(digest.hexdigest())
+PY
+}
+journal_before=$(journal_state) || stop "couldn't read the source journal"
 mkdir -p "$(dirname "$dir")" && mkdir "$dir" || stop "couldn't create a fresh $dir"
 mkdir "$dir/config" "$dir/cache" "$dir/bin" || stop "couldn't create isolated config"
 git clone -q --no-hardlinks "$root" "$dir/repo" || stop "git clone failed"
@@ -75,6 +101,10 @@ if refs(copy) != expected:
 PY
 git -C "$dir/repo" remote set-url --push origin /pushes-are-disabled-in-a-ledger-copy || stop "couldn't disable pushes"
 cp -Rp "$common/fid" "$dir/repo/.git/fid" || stop "couldn't copy the ledger"
+[ ! -e "$dir/repo/.git/fid/write.lock" ] && [ ! -e "$common/fid/write.lock" ] ||
+  stop "the ledger was being written during the copy; try again once no loop or fid command is running"
+journal_after=$(journal_state) || stop "couldn't reread the source journal"
+[ "$journal_before" = "$journal_after" ] || stop "the source journal changed during the copy"
 python3 -I - "$dir/repo" <<'PY' || stop "copied ledger contains a link outside the copy"
 import os, pathlib, sys
 copy = pathlib.Path(sys.argv[1]).resolve()

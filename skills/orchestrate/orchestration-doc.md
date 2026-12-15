@@ -58,9 +58,9 @@ what to lead with, how to weigh options>.
 
 ## Project
 
-- Default branch `<name>`; merge with `gh pr merge --<method>`.
+- Default branch `<name>`; delegated merges use `gh pr merge --merge`.
 - CI: <what runs on PRs and on the default branch>. Required PR check
-  names: <each job or context name, exactly as GitHub reports it, such as
+  names: <each pull_request job name, exactly as GitHub reports it, such as
   `quality`>. Required default-branch push check names: <each job name>.
   Pass these names as separate arguments to `merge-when-green.sh` and
   `after-merge.sh` respectively, including gates created after other jobs.

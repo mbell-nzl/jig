@@ -54,10 +54,15 @@ EOF
   sleep "$poll"
 done
 echo "#$pr merged at $commit ($merged_at)"
+out=$(gh pr view "$pr" --repo "$repo" --json headRefOid,files \
+  --jq '.headRefOid, (.files[].path)') || stop "couldn't read #$pr's head and changed files"
+head=$(printf '%s\n' "$out" | head -n 1)
+[ -n "$head" ] || stop "#$pr has no head"
+files=$(printf '%s\n' "$out" | sed '1d')
 
 if [ -n "$task" ]; then
   out=$(fid show "$task" --json) || stop "fid show failed while checking $task's approval"
-  approval=$(printf '%s\n' "$out" | python3 -I "$scripts/fid-approval.py" approval "$task") || stop "couldn't read $task's approval"
+  approval=$(printf '%s\n' "$out" | python3 -I "$scripts/fid-approval.py" approval "$task" "$repo" "$pr" "$head") || stop "couldn't read $task's approval"
   currency=${approval%% *} approved=${approval#* }
   first=$(printf '%s\n%s\n' "$approved" "$merged_at" | sort | head -n 1)
   if [ "$currency" != current ]; then
@@ -102,7 +107,7 @@ echo "CI passed on $commit"
 
 git -C "$root" fetch -q origin || stop "git fetch failed"
 [ "$(git -C "$root" rev-parse "origin/$base")" = "$commit" ] || stop "origin/$base moved on from $commit; check its CI before restarting"
-if ! git -C "$root" diff --quiet HEAD "$commit" -- loops/; then
+if printf '%s\n' "$files" | grep -q '^loops/' || ! git -C "$root" diff --quiet HEAD "$commit" -- loops/; then
   stop "the merge changed loops/: the checkout isn't fast-forwarded. Once no loop is running, run 'git merge --ff-only origin/$base' and restart the loop by hand"
 fi
 branch=$(git -C "$root" symbolic-ref -q --short HEAD)

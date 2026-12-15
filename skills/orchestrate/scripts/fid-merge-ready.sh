@@ -1,17 +1,20 @@
 #!/bin/sh
-# Usage: fid-merge-ready.sh <task> <hand-off> <owner/repo> <pr> <reviewed-head>
+# Usage: fid-merge-ready.sh <task> <hand-off>
 #
 # With fid. Precondition for a delegated merge: the hand-off is current,
 # the issue's current lane is Standard or Routine, its PR and head match
 # the requested merge, status still lists its merge (the
 # done-not-merged state), no hold is listed, and the judge says MERGE.
-# Needs fid and python3. Use only within the person's merge delegation;
+# Takes ORCH_MERGE_REPO, ORCH_MERGE_PR and ORCH_MERGE_HEAD from
+# merge-when-green.sh. Needs fid and python3. Use only within the person's merge delegation;
 # fid-judge.sh explains the sealed-call rule.
 # Exit: 0 ready, 1 refused, 2 usage.
 set -u
 usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0" >&2; exit 2; }
-[ $# -eq 5 ] || usage
-task=$1 handoff=$2 repo=$3 pr=$4 head=$5
+[ $# -eq 2 ] || usage
+task=$1 handoff=$2
+repo=${ORCH_MERGE_REPO:-} pr=${ORCH_MERGE_PR:-} head=${ORCH_MERGE_HEAD:-}
+[ -n "$repo" ] && [ -n "$pr" ] && [ -n "$head" ] || { echo "missing merge identity from merge-when-green.sh"; exit 1; }
 case $task:$handoff in *[!A-Za-z0-9:-]* | :* | *:) usage ;; esac
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT

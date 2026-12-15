@@ -20,6 +20,18 @@
 # Exit: the loop's exit status; 1 if the loop couldn't start; 2 usage.
 set -u
 
+# Git settings must not redirect either worktree or the loop's git calls.
+if [ "${1:-}" != --git-isolated ]; then
+  exec python3 -I - "$0" "$@" 3<&0 <<'PY'
+import os, sys
+environment = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+os.dup2(3, 0)
+os.close(3)
+os.execve("/bin/sh", ["sh", sys.argv[1], "--git-isolated", *sys.argv[2:]], environment)
+PY
+fi
+shift
+
 usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0" >&2; exit 2; }
 when_approved= expected=
 while [ $# -gt 0 ]; do
