@@ -1,9 +1,9 @@
 # Reviewer agent: sources
 
 Every piece of the kit records where it came from, its licence, and what was
-changed and why (fid decisions record, D14). The two review profiles have
-their own `SOURCES.md` in `skills/review-code/` and
-`skills/review-test-adequacy/`.
+changed and why (fid decisions record, D14). The three review profiles have
+their own `SOURCES.md` in `skills/review-code/`,
+`skills/review-test-adequacy/` and `skills/review-skill/`.
 
 ## Sources
 
@@ -26,6 +26,13 @@ Mark approved reading source 1 and nothing else from the V1 archive.
 | Output shape | 1, Output Format; 2, Review Output Template | One short template with the claim, ranked findings and the verification run. Reviewer model and effort are recorded so posted reviews can be compared later. |
 | Dropped from 1 | 1 | The `qa-evidence` skill and V1 workflow references (retired with V1), polish and parity mode, and the Codex long-running command protocol. Its principle stays in one line: a command passed only if you saw it finish with exit status 0. |
 | Dropped from 2 | 2 | Review speed, disagreement handling between people, change-description style, the multi-model pattern (the process already is one), and "always include something done well" (reset reviews ask for no praise). |
+
+## Installed profile paths
+
+The install item (2026-12-14) changed Load step 2 to distinguish installed
+profiles in `.agents/skills/` from profiles in a jig checkout's `skills/`.
+This follows the orchestrator's install addendum; provenance and the agent
+format references are in jig's root [SOURCES.md](../../SOURCES.md).
 
 ## Notice
 
