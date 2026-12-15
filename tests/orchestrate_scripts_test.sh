@@ -121,6 +121,9 @@ if [ -e "$STUB/retarget-during-comment" ] && [ "$key" = gh-pr-comment ]; then
   sed 's/ main$/ release/' "$STUB/gh-pr-view-headRefOid,isDraft,baseRefName.1" > "$STUB/retargeted"
   mv "$STUB/retargeted" "$STUB/gh-pr-view-headRefOid,isDraft,baseRefName.1"
 fi
+if [ -e "$STUB/change-default-$key.$n" ]; then
+  git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk || exit 99
+fi
 if [ -e "$STUB/expire-during-comment" ] && [ "$key" = gh-pr-comment ]; then
   echo 2100-01-01 > "$STUB/today"
 fi
@@ -158,6 +161,8 @@ answer() {
 project() {
   git init -q --bare -b main "$T/$1.git"
   git clone -q "$T/$1.git" "$T/$1" 2> /dev/null
+  git -C "$T/$1" config user.name test
+  git -C "$T/$1" config user.email test@invalid
   mkdir -p "$T/$1/loops"
   printf 'print("stub loop")\n' > "$T/$1/loops/loop.py"
   echo one > "$T/$1/f"
@@ -279,6 +284,71 @@ CheckRun COMPLETED SUCCESS - tests"
   answer gh-pr-list-number,headRefOid 1 "9 $H"
 }
 merge_now() { sh "$S/merge-when-green.sh" --until 2099-12-31 o/r 9 "$H" --merge prefix tests -- true; }
+fresh merge-missing-default
+merge_fixture
+git symbolic-ref --delete refs/remotes/origin/HEAD
+merge_now > "$T/out" 2>&1
+check "merge refuses unreadable origin/HEAD before any GitHub call" '[ $? -eq 1 ] && has "$T/out" "couldn.t read the default branch" && [ ! -s "$STUB/gh.log" ]'
+git remote set-head origin main
+
+project merge-foreign
+git -C "$T/merge-foreign" update-ref refs/remotes/origin/release HEAD
+git -C "$T/merge-foreign" remote set-head origin release
+mkdir "$T/merge-git-bin"
+REAL_GIT=$(command -v git)
+export REAL_GIT
+cat > "$T/merge-git-bin/git" <<'EOF'
+#!/bin/sh
+if env | grep -q '^GIT_'; then echo 'inherited git setting reached git' >&2; exit 99; fi
+exec "$REAL_GIT" "$@"
+EOF
+chmod +x "$T/merge-git-bin/git"
+for target in main release; do
+  fresh "merge-foreign-$target"
+  merge_fixture
+  answer "$D" 1 "$H false $target"
+  git_path=$PATH
+  [ "$target" != main ] || git_path=$T/merge-git-bin:$PATH
+  GIT_DIR=$T/merge-foreign/.git GIT_WORK_TREE=$T/merge-foreign \
+    GIT_COMMON_DIR=$T/merge-foreign/.git GIT_INDEX_FILE=$T/merge-foreign/.git/index \
+    GIT_OBJECT_DIRECTORY=$T/merge-foreign/.git/objects GIT_CALLER_SENTINEL=poison \
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.url GIT_CONFIG_VALUE_0=/nonexistent \
+    PATH=$git_path merge_now > "$T/out" 2>&1
+  rc=$?
+  if [ "$target" = main ]; then
+    check "merge drops every inherited git setting before its first git call" '[ $rc -eq 0 ] && has "$STUB/gh.log" "pr merge"'
+  else
+    check "a foreign GIT_DIR default cannot authorize a non-default merge" '[ $rc -eq 1 ] && has "$T/out" "not the default branch main" && ! has "$STUB/gh.log" "pr merge"'
+  fi
+done
+
+git update-ref refs/remotes/origin/trunk HEAD
+for moment in wait comment precondition; do
+  fresh "merge-default-changed-$moment"
+  merge_fixture
+  case $moment in
+    wait)
+      answer "$W" 1 'in_progress -'
+      answer "$W" 2 'completed success'
+      answer "$K" 2 "$H
+CheckRun COMPLETED SUCCESS - tests"
+      touch "$STUB/change-default-$K.2" ;;
+    comment) touch "$STUB/change-default-gh-pr-comment.1" ;;
+  esac
+  sh "$S/merge-when-green.sh" --until 2099-12-31 o/r 9 "$H" --merge prefix tests -- sh -c '
+    echo ran > "$STUB/precondition-ran"
+    [ "$1" != precondition ] || git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
+  ' sh "$moment" > "$T/out" 2>&1
+  rc=$?
+  check "merge refuses a default branch changed during $moment" '[ $rc -eq 1 ] && has "$T/out" "default branch changed" && ! has "$STUB/gh.log" "pr merge"'
+  if [ "$moment" = wait ]; then
+    check "default-change regression reaches the second CI poll" '[ "$(cat "$STUB/$K.count")" -eq 2 ] && [ ! -e "$STUB/precondition-ran" ]'
+  else
+    check "default-change regression reaches the $moment before the final read" 'has "$STUB/gh.log" "pr comment" && [ -f "$STUB/precondition-ran" ] && [ "$(cat "$STUB/$D.count")" -eq 2 ]'
+  fi
+  git remote set-head origin main
+done
+
 fresh missing-required-check
 sh "$S/merge-when-green.sh" --until 2099-12-31 o/r 9 "$H" --merge prefix -- sh -c 'echo ran > "$STUB/precondition-ran"' > "$T/out" 2>&1
 check "missing required check refuses with usage before GitHub or a multi-argument precondition" '[ $? -eq 2 ] && has "$T/out" "^Usage: merge-when-green.sh " && [ ! -s "$STUB/gh.log" ] && [ ! -e "$STUB/precondition-ran" ]'
@@ -671,6 +741,54 @@ P=gh-pr-view-state,mergeCommit,mergedAt,baseRefName
 R=gh-run-list-status,conclusion,event,databaseId,headBranch
 J=gh-api---paginate
 project am
+project am-missing-default
+M_missing=$(upstream am-missing-default docs.md missing-default)
+was_missing=$(git -C "$T/am-missing-default" rev-parse HEAD)
+fresh watcher-missing-default
+answer "$P" 1 "MERGED $M_missing 2026-12-14T10:00:05Z main"
+answer "$R" 1 'completed success ci'
+git -C "$T/am-missing-default" symbolic-ref --delete refs/remotes/origin/HEAD
+(cd "$T/am-missing-default" && sh "$S/after-merge.sh" --loop .orchestration/wt E-1 o/r 5 quality) > "$T/out" 2>&1
+check "after-merge refuses unreadable origin/HEAD before GitHub, ff or restart" '[ $? -eq 1 ] && has "$T/out" "couldn.t read the default branch" && [ ! -s "$STUB/gh.log" ] && ! has "$T/out" fast-forwarded && [ "$(git -C "$T/am-missing-default" rev-parse HEAD)" = "$was_missing" ] && [ ! -d "$T/am-missing-default/.orchestration/wt" ]'
+
+for moment in wait fetch; do
+  project "am-default-$moment"
+  checkout=$T/am-default-$moment
+  M_default=$(upstream "am-default-$moment" docs.md changed-default)
+  was_default=$(git -C "$checkout" rev-parse HEAD)
+  git -C "$checkout" update-ref refs/remotes/origin/trunk HEAD
+  fresh "watcher-default-changed-$moment"
+  answer "$P" 1 "MERGED $M_default 2026-12-14T10:00:05Z main"
+  answer "$R" 1 'completed success ci'
+  if [ "$moment" = wait ]; then
+    answer "$P" 1 'OPEN - - main'
+    answer "$P" 2 "MERGED $M_default 2026-12-14T10:00:05Z main"
+    touch "$STUB/change-default-$P.2"
+  else
+    REAL_GIT=$(command -v git)
+    WATCH_CHECKOUT=$checkout
+    export REAL_GIT WATCH_CHECKOUT
+    cat > "$T/bin/git" <<'EOF'
+#!/bin/sh
+"$REAL_GIT" "$@" || exit $?
+case " $* " in *' fetch -q origin '*)
+  "$REAL_GIT" -C "$WATCH_CHECKOUT" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk || exit 99
+  touch "$STUB/default-changed-after-fetch" ;;
+esac
+EOF
+    chmod +x "$T/bin/git"
+  fi
+  (cd "$checkout" && sh "$S/after-merge.sh" --loop .orchestration/wt E-1 o/r 5 quality) > "$T/out" 2>&1
+  rc=$?
+  check "after-merge refuses a default branch changed during $moment" '[ $rc -eq 1 ] && has "$T/out" "default branch changed" && ! has "$T/out" fast-forwarded && [ "$(git -C "$checkout" rev-parse HEAD)" = "$was_default" ] && [ ! -d "$checkout/.orchestration/wt" ]'
+  if [ "$moment" = wait ]; then
+    check "watcher default-change regression reaches its second PR read" '[ "$(cat "$STUB/$P.count")" -eq 2 ] && [ ! -e "$STUB/$R.count" ]'
+  else
+    check "watcher default-change regression changes origin/HEAD after fetch" '[ -f "$STUB/default-changed-after-fetch" ] && has "$T/out" "CI passed"'
+    rm "$T/bin/git"
+  fi
+done
+
 for malformed in empty spaces newline multiline trailing-newline; do
   fresh "watcher-check-$malformed"
   case $malformed in
@@ -840,19 +958,21 @@ answer "$R" 1 'completed skipped ci'
 answer "$R" 2 'completed success ci'
 (cd "$T/am" && sh "$S/after-merge.sh" o/r 7 quality) > "$T/out"
 check "after-merge waits through skipped-only runs" '[ $? -eq 0 ] && [ "$(cat "$STUB/$R.count")" -eq 2 ] && [ "$(git -C "$T/am" rev-parse HEAD)" = "$M" ]'
-M=$(upstream am docs.md checkout-guards)
-was=$(git -C "$T/am" rev-parse HEAD)
+# Each refusal owns its checkout, including any accidental ff or loop restart.
 for problem in dirty hidden-untracked late-hidden-untracked branch diverged status-failed status-after-ff-failed moved; do
+  project "checkout-$problem"
+  checkout=$T/checkout-$problem
+  merge=$(upstream "checkout-$problem" docs.md checkout-guards)
   fresh "checkout-$problem"
-  answer "$P" 1 "MERGED $M 2026-12-14T12:00:00Z main"
+  answer "$P" 1 "MERGED $merge 2026-12-14T12:00:00Z main"
   answer "$R" 1 'completed success ci'
   case $problem in
-    dirty) echo local > "$T/am/untracked" ;;
+    dirty) echo local > "$checkout/untracked" ;;
     hidden-untracked)
-      git -C "$T/am" config status.showUntrackedFiles no
-      echo local > "$T/am/untracked" ;;
+      git -C "$checkout" config status.showUntrackedFiles no
+      echo local > "$checkout/untracked" ;;
     late-hidden-untracked)
-      git -C "$T/am" config status.showUntrackedFiles no
+      git -C "$checkout" config status.showUntrackedFiles no
       REAL_GIT=$(command -v git)
       export REAL_GIT
       cat > "$T/bin/git" <<'EOF'
@@ -861,9 +981,9 @@ for problem in dirty hidden-untracked late-hidden-untracked branch diverged stat
 case " $* " in *' merge -q --ff-only '*) echo late > untracked ;; esac
 EOF
       chmod +x "$T/bin/git" ;;
-    branch) git -C "$T/am" checkout -qb other ;;
-    diverged) echo local > "$T/am/local"; git -C "$T/am" add local; git -C "$T/am" commit -qm local ;;
-    moved) newer=$(upstream am docs.md moved-on) ;;
+    branch) git -C "$checkout" checkout -qb other ;;
+    diverged) echo local > "$checkout/local"; git -C "$checkout" add local; git -C "$checkout" commit -qm local ;;
+    moved) newer=$(upstream "checkout-$problem" docs.md moved-on) ;;
     status-*)
       REAL_GIT=$(command -v git)
       export REAL_GIT
@@ -881,24 +1001,23 @@ exec "$REAL_GIT" "$@"
 EOF
       chmod +x "$T/bin/git" ;;
   esac
-  before=$(git -C "$T/am" rev-parse HEAD)
-  (cd "$T/am" && sh "$S/after-merge.sh" --loop .orchestration/wt E-1 o/r 7 quality) > "$T/out" 2>&1
+  before=$(git -C "$checkout" rev-parse HEAD)
+  (cd "$checkout" && sh "$S/after-merge.sh" --loop .orchestration/wt E-1 o/r 7 quality) > "$T/out" 2>&1
   rc=$?
   if [ "$problem" = late-hidden-untracked ]; then
-    check "an untracked file appearing after ff stops restart despite git config" '[ $rc -eq 1 ] && has "$T/out" "checkout changed after" && [ -f "$T/am/untracked" ] && [ ! -d "$T/am/.orchestration/wt" ]'
+    check "an untracked file appearing after ff stops restart despite git config" '[ $rc -eq 1 ] && has "$T/out" "checkout changed after" && [ -f "$checkout/untracked" ] && [ ! -d "$checkout/.orchestration/wt" ]'
   elif [ "$problem" = status-after-ff-failed ]; then
-    check "failed status after ff stops restart" '[ $rc -eq 1 ] && has "$T/out" "couldn.t read checkout status" && [ ! -d "$T/am/.orchestration/wt" ]'
+    check "failed status after ff stops restart" '[ $rc -eq 1 ] && has "$T/out" "couldn.t read checkout status" && [ ! -d "$checkout/.orchestration/wt" ]'
   else
-    check "after-merge stops without restart when checkout is $problem" '[ $rc -eq 1 ] && [ "$(git -C "$T/am" rev-parse HEAD)" = "$before" ] && [ ! -d "$T/am/.orchestration/wt" ]'
+    check "after-merge stops without restart when checkout is $problem" '[ $rc -eq 1 ] && [ "$(git -C "$checkout" rev-parse HEAD)" = "$before" ] && [ ! -d "$checkout/.orchestration/wt" ]'
   fi
   case $problem in
-    dirty) rm "$T/am/untracked" ;;
+    dirty) rm "$checkout/untracked" ;;
     hidden-untracked | late-hidden-untracked)
-      rm "$T/am/untracked"
-      git -C "$T/am" config --unset status.showUntrackedFiles
+      rm "$checkout/untracked"
+      git -C "$checkout" config --unset status.showUntrackedFiles
       [ "$problem" != late-hidden-untracked ] || rm "$T/bin/git" ;;
-    branch) git -C "$T/am" checkout -q main ;;
-    diverged) git -C "$T/am" checkout -q --detach "$was"; git -C "$T/am" branch -f main "$was"; git -C "$T/am" checkout -q main ;;
+    branch) git -C "$checkout" checkout -q main ;;
     status-*) rm "$T/bin/git" ;;
   esac
 done

@@ -7,7 +7,7 @@
 # and each named check succeeded in a pull_request run on that head. Take the required
 # names from the orchestration doc; each must be nonblank and on one line.
 # Run from the project's checkout; the PR must target the default branch
-# named by origin/HEAD. Refuses draft PRs and a head shared by
+# named by origin/HEAD, and stops if that default changes. Refuses draft PRs and a head shared by
 # another open PR. After the comment, runs the precondition, checks the draft
 # state, target branch and expiry, then requests the merge; a failure stops it.
 # Pins the merge to that head. <prefix> names the delegation: it is the
@@ -43,9 +43,17 @@ shift
 stop() { echo "not merged: $*"; exit 1; }
 poll=${ORCH_POLL:-30}
 
+# Use this checkout even when the caller has git overrides set.
+for setting in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do
+  unset "$setting"
+done
 scripts=$(CDPATH= cd "$(dirname "$0")" && pwd) || exit 1
 default=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD) || stop "couldn't read the default branch from origin/HEAD"
 case $default in origin/?*) default=${default#origin/} ;; *) stop "origin/HEAD must name an origin branch" ;; esac
+check_default() {
+  current_default=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD) || stop "couldn't read the default branch from origin/HEAD"
+  [ "$current_default" = "origin/$default" ] || stop "the default branch changed from origin/$default to $current_default"
+}
 checks_jq='.headRefOid, (.statusCheckRollup[] | "\(.__typename // "-") \(.status // "-") \(.conclusion // "-") \(.state // "-") \(.name // .context // "unnamed")")'
 check_required() (
   IFS='
@@ -60,6 +68,7 @@ check_expiry() {
 }
 check_pr() {
   current=$(gh pr view "$pr" --repo "$repo" --json headRefOid,isDraft,baseRefName --jq '"\(.headRefOid) \(.isDraft) \(.baseRefName)"') || stop "couldn't read #$pr's head, draft state and target branch"
+  check_default
   [ "$current" = "$sha false $default" ] || stop "#$pr is draft, its head is no longer the reviewed $sha, or its target is not the default branch $default"
 }
 
@@ -68,6 +77,7 @@ reads=0
 while :; do
   out=$(gh pr view "$pr" --repo "$repo" --json headRefOid,statusCheckRollup --jq "$checks_jq") ||
     stop "couldn't read #$pr"
+  check_default
   head=$(printf '%s\n' "$out" | head -n 1)
   [ "$head" = "$sha" ] || stop "#$pr's head is now ${head:-unknown}, not the reviewed $sha"
   checks=$(printf '%s\n' "$out" | sed '1d;/^$/d')

@@ -6,8 +6,8 @@
 # success and every named check successful in the default branch's push runs,
 # then fetches and fast-forwards the clean checkout to that exact commit.
 # Refuses a PR targeting any other branch (default is named by origin/HEAD).
-# Each check name must be nonblank and on one line. Stops if the base branch
-# moved on. When the merge changed loops/, it stops before the fast-forward:
+# Each check name must be nonblank and on one line. Stops if the default changes
+# or the base branch moved on. When the merge changed loops/, it stops before the fast-forward:
 # restart any loop by hand.
 # With fid: pass --fid only for a merge the person approved; it checks the
 # current approval came first. With both flags, the task must belong to the
@@ -57,12 +57,17 @@ poll=${ORCH_POLL:-30}
 root=$(git rev-parse --show-toplevel) || stop "not in a git checkout"
 default=$(git -C "$root" symbolic-ref --quiet --short refs/remotes/origin/HEAD) || stop "couldn't read the default branch from origin/HEAD"
 case $default in origin/?*) default=${default#origin/} ;; *) stop "origin/HEAD must name an origin branch" ;; esac
+check_default() {
+  current_default=$(git -C "$root" symbolic-ref --quiet --short refs/remotes/origin/HEAD) || stop "couldn't read the default branch from origin/HEAD"
+  [ "$current_default" = "origin/$default" ] || stop "the default branch changed from origin/$default to $current_default"
+}
 scripts=$(CDPATH= cd "$(dirname "$0")" && pwd) || exit 1
 
 reads=0
 while :; do
   line=$(gh pr view "$pr" --repo "$repo" --json state,mergeCommit,mergedAt,baseRefName \
     --jq '"\(.state) \(.mergeCommit.oid // "-") \(.mergedAt // "-") \(.baseRefName)"') || stop "couldn't read #$pr"
+  check_default
   read -r state commit merged_at base <<EOF
 $line
 EOF
@@ -78,6 +83,7 @@ EOF
 done
 echo "#$pr merged at $commit ($merged_at)"
 head=$(gh pr view "$pr" --repo "$repo" --json headRefOid --jq .headRefOid) || stop "couldn't read #$pr's head"
+check_default
 [ -n "$head" ] || stop "#$pr has no head"
 
 if [ -n "$task" ]; then
@@ -126,6 +132,7 @@ done
 echo "CI passed on $commit"
 
 git -C "$root" fetch -q origin || stop "git fetch failed"
+check_default
 [ "$(git -C "$root" rev-parse "origin/$base")" = "$commit" ] || stop "origin/$base moved on from $commit; check its CI before restarting"
 git -C "$root" diff --quiet "$commit^1" "$commit" -- loops/
 merge_loops=$?
