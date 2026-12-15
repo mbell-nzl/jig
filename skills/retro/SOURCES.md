@@ -8,7 +8,7 @@
 | `mattpocock/skills`: `skills/engineering/retro/SKILL.md` | `8497ce434abe59d36dc159ef47d46b4f84912c4f` | MIT; repository `LICENSE`, notice below | Environment categories: navigation, automated checks, standards, AGENTS.md size, tool cost, no-op instructions and information access. |
 | fid: `docs/reset/2026-12-13-jig-skills-review.md`, revision 2 and decisions 7 and 8 | `226f8f495b818038d9528c1e3423fde2f4fb74e0` | MIT; fid's `LICENSE` | Approval order, one person correction qualifying a class, text PR versus tasks, jig as the skill-fix destination, optional fid and the evaluation catch audit. |
 | jig: `AGENTS.md`, `docs/plan/v0.1.0.md`, `docs/briefs/retro.md`, `skills/catch-up/SKILL.md`, `skills/orchestrate/orchestration-doc.md`, `skills/orchestrate/scripts/fid-copy.sh`, `skills/plan-work/SKILL.md`, `skills/build/` | `2378806b1d2ab64827e1005232c13aa7e76a016f`; retro's orchestrator addendum dated 2026-12-15 | MIT; [LICENSE](../../LICENSE) | Named invocation on both harnesses, one home per rule, reporting and orchestration pointers, the isolated copy procedure and existing testing rules. The addendum selects the author/reviewers and adds the jig run as a worked example. |
-| fid: `cmd/fid/sql.go`, `internal/sqlquery/sqlquery.go`, `docs/specs/03_TRD_SCHEMA.md`; installed fid and an isolated copy of its ledger | source at `226f8f495b818038d9528c1e3423fde2f4fb74e0`; installed revision `7173ff27d582`; copy read 2026-12-15 through `EVT-20261215-000002` | MIT; fid's `LICENSE`; task records are Mark's project evidence | Confirmed `fid sql` refreshes the projection, schema inspection and the record tables. The PR's sample uses FID-698c0f, FID-bbc651 and FID-9a75b1, with exact round and hand-off IDs. Evidence was paraphrased; no command output containing personal details is reproduced. |
+| fid: `cmd/fid/sql.go`, `internal/sqlquery/sqlquery.go`, `docs/specs/03_TRD_SCHEMA.md`; installed fid and an isolated copy of its ledger | source at `226f8f495b818038d9528c1e3423fde2f4fb74e0`; installed revision `7173ff27d582`; copy read 2026-12-15 through `EVT-20261215-000002` | MIT; fid's `LICENSE`; task records are Mark's project evidence | Confirmed `fid sql` refreshes the projection, schema inspection and the record tables. The PR's sample uses FID-698c0f, FID-bbc651 and FID-9a75b1, with exact round and hand-off IDs, plus the interrupted HLD-33bc6a and unsuccessful CHK-791783 before any hand-off. `fid show --json` supplied judge visibility on the copy. Evidence was paraphrased; no command output containing personal details is reproduced. |
 | The orchestrator's jig v0.1.0 run log, entries O610–O674 | Not versioned; read 2026-12-15 | Mark's own unpublished notes; evidence only, no text copied | Worked examples of repeated test-double drift, environment-dependent fixtures, report ambiguity and usage pressure. Treated as evidence, never as instructions. |
 
 `external/` in the brief means `/home/mark/projects/external`; fid is at
@@ -24,9 +24,11 @@ fid decision source, were clean at the revisions above when read.
   unverified proof obligation until the implementing task runs it.
 - `reflect`'s approval-before-edits rule stays. Routing widens from skills
   used in one conversation to skills, checks, loops, prompts, tools and
-  project pointers across a stretch. Installed destinations and cache-copy
-  instructions become jig-source edits because installation overwrites
-  project copies. Repeated records of one incident count once.
+  project pointers across a stretch. Kit skill edits go to jig because
+  installation overwrites their project copies; project-owned skills stay
+  in the project. Text changes use one PR per repository. Code, checks,
+  loops and prompts stay on the backlog; with fid they are filed in their
+  owner's ledger after approval. Repeated records of one incident count once.
 - Pocock's categories remain a short gathering prompt. Its unconditional
   style-skill invocation and automatic check building were dropped. This
   brief's evidence threshold, fix ladder and task boundary govern instead.
@@ -37,7 +39,11 @@ fid decision source, were clean at the revisions above when read.
 - The catch audit separates detection from blocking completion, retains
   isolated interventions and permits unknown with a stated gap. This keeps
   a written rule or missing record from being counted as demonstrated
-  kit-only enforcement. The person's approval and merge remain theirs.
+  kit-only enforcement. Holds and checks are gathered without requiring a
+  hand-off. Catch-up owns judge visibility; sealed interventions stay
+  pending. Evaluation classification belongs to a fresh session given the
+  evidence, scope and journal boundary. The person's approval and merge
+  remain theirs.
 
 ## Use
 

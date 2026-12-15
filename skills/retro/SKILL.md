@@ -23,13 +23,14 @@ A class qualifies after two occurrences, or one correction by the person.
 Count the mistake once across its transcript, review and rework. Keep
 single occurrences for later evidence.
 
-Read each class's owner: a kit skill, project checks, the loop or its
-prompts, the tool's backlog, or the project's AGENTS.md. For standing
-orchestration rules, read
-[orchestration-doc.md](../orchestrate/orchestration-doc.md). Skill fixes
-belong in jig; an installed copy is overwritten at the next install.
-Finish with each class's evidence, count, owner and what existing measures
-missed. Reject a proposed rule the owner already states clearly.
+Read each class's owner: a kit or project skill, project checks, the loop
+or its prompts, the backlog of the tool that caused it, or the project's
+AGENTS.md. For standing orchestration rules, read
+[orchestration-doc.md](../orchestrate/orchestration-doc.md). Kit skill fixes
+belong in jig; installation replaces those copies. Project-owned skills,
+such as `verify-<app>`, stay in the project. Finish with each class's
+evidence, count, owner and what existing measures missed. Reject a proposed
+rule the owner already states clearly.
 
 ## 3. Choose the fix
 
@@ -46,22 +47,24 @@ approval and a task, even when its definition is text.
 
 Write a retro report with **Accepted** proposals, **Rejected** proposals
 with reasons, and **Backlog** work. Accepted means your recommendation,
-pending the person's approval. Include the evidence, owner, fix level,
-expected result and proof or gap for each retained item. Backlog entries
-name the work and how to verify it.
+pending the person's approval. Name the target repository for every item.
+Include the evidence, owner, fix level, expected result and proof or gap
+for each retained item. Backlog entries name the owner, reproduction and
+required proof.
 
 Read [catch-up](../catch-up/SKILL.md) and use its reporting format to
 present the list. Wait for the person's approval before edits or filing.
 
 ## 5. Land the approved list
 
-Edit approved text yourself in one PR for the person's review: skill
-wording in jig, project AGENTS.md pointers and `docs/orchestration.md`.
-Put code, checks, the loop and its prompts through the normal task path;
-read [plan-work](../plan-work/SKILL.md) when preparing those tasks.
-Keep backlog work as a list in the report.
+Edit approved text yourself in one PR per repository for the person's
+review: jig for kit skill wording; the project for its own skill wording,
+AGENTS.md pointers and `docs/orchestration.md`. Find jig at
+`/home/mark/projects/jig`; if unreachable, list its skill edits as backlog
+for jig. Code, checks, the loop and its prompts are backlog too. Keep
+backlog as a list in the report.
 
-Finish with the text PR and backlog references, each approved item
+Finish with the text PRs and backlog references, each approved item
 accounted for, and review and merging left to the person.
 
 ## With fid
