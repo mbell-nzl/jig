@@ -30,14 +30,17 @@ project files with `assume-unchanged` or `skip-worktree` flags refuse before
 writes. Index gitlinks at, above or below managed paths also refuse, even
 without an initialised submodule. The project path must be the work tree
 root. All copies, relative links and rendered files are staged on their
-target filesystem before any target is published. Missing parent trees are
-prepared too, so publication uses only renames. Existing files are compared
-as bytes. A preparation failure leaves the installed paths unchanged and a
-first install retryable. A loop created during preparation is left alone.
+target filesystem before any target is published. Publication creates missing
+parents and renames only managed leaves, keeping existing parents. Existing
+files are compared as bytes. A preparation failure leaves the installed paths
+unchanged and a first install retryable. A loop created during preparation is left alone.
 Identical copies are skipped so repeating a committed install also
 preserves timestamps. Git routing environment variables are cleared for
 each git call; config-file selection is preserved so fixtures can isolate
-global and system config. Optional index writes are disabled. Python runs
+global and system config. Optional index writes and replace objects are disabled.
+The round-3 reconciled findings (2026-12-15) also select skill roots only from
+committed trees, refuse linked reviewer sources, traversal errors and git status
+warnings, and read index filenames as bytes. Python runs
 in isolated mode so a project cannot shadow standard-library imports.
 Refusals include the offending status lines or git's error message. Tags
 are sorted by name. These checks make the script longer than D2's approximate
@@ -57,7 +60,8 @@ and POSIX sh. Its fixtures ignore inherited git routing, global/system git
 configuration, signing and hooks, and use Mark's name with an empty email.
 Refusal tests also pin both repositories' index bytes against optional writes.
 They copy only tracked source paths, so the loop self-test's ignored caches
-do not enter the fixtures.
+do not enter the fixtures. Fixtures use canonical directory modes and Git's
+executable bit for files, so exact snapshots work under different umasks.
 
 ## Use
 

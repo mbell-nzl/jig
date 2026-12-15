@@ -78,6 +78,9 @@ owned and does not block installation when dirty. All copies and rendered
 files finish in staging before publication by renames. A preparation failure
 leaves installed paths unchanged; retry after resolving the failure. A `loops/`
 created during preparation stays project owned.
+If publication fails, `git status` shows what was written; undo those paths
+with `git checkout -- <paths>` for tracked files and `git clean -fdx -- <paths>`
+for new files, then rerun.
 
 Only `plan-work`, `build` and `diagnose` may trigger on their own. Run the
 other skills by name: `/grill` in Claude Code or `$grill` in Codex, for

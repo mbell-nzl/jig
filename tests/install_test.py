@@ -30,6 +30,7 @@ def snapshot(root, timestamps=False):
 
 class InstallTest(unittest.TestCase):
     def setUp(self):
+        self.addCleanup(os.umask, os.umask(0o022))
         self.tmp = tempfile.TemporaryDirectory(prefix="jig install ")
         self.addCleanup(self.tmp.cleanup)
         self.base = Path(self.tmp.name)
@@ -38,11 +39,15 @@ class InstallTest(unittest.TestCase):
         self.env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull,
                         GIT_CONFIG_NOSYSTEM="1")
         self.kit = self.repo("kit")
-        for name in self.git(ROOT, "ls-files", "-z", "--", "skills", "agents", "loops").split("\0"):
-            if name:
+        for entry in self.git(ROOT, "ls-files", "-s", "-z", "--",
+                              "skills", "agents", "loops").split("\0"):
+            if entry:
+                metadata, name = entry.split("\t", 1)
                 target = self.kit / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(ROOT / name, target, follow_symlinks=False)
+                if not target.is_symlink():
+                    target.chmod(0o755 if metadata.split()[0] == "100755" else 0o644)
         if (ROOT / "install.sh").exists():
             shutil.copy2(ROOT / "install.sh", self.kit / "install.sh")
         self.commit(self.kit)
@@ -224,6 +229,35 @@ shutil.copytree = copytree
         self.assertEqual(snapshot(self.project / "loops"),
                          {"local.md": (0o644, None, b"Created during staging.\n")})
 
+    def test_parents_created_after_staging_keep_their_contents(self):
+        race = r'''
+from pathlib import Path
+import shutil
+import sys
+
+original = shutil.copytree
+project = Path(sys.argv[2])
+def copytree(source, destination, *args, **kwargs):
+    result = original(source, destination, *args, **kwargs)
+    if Path(source).name == "loops" and project in Path(destination).parents:
+        for name in (".agents/skills", ".claude/skills", ".claude/agents", ".codex/agents"):
+            parent = project / name
+            parent.mkdir(parents=True)
+            (parent / "keep").write_text("Created during staging.\n")
+    return result
+shutil.copytree = copytree
+'''
+        result = self.instrumented_install(race)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name in (".agents/skills", ".claude/skills", ".claude/agents", ".codex/agents"):
+            self.assertEqual((self.project / name / "keep").read_text(),
+                             "Created during staging.\n")
+        self.assertEqual(snapshot(self.project / ".agents/skills/diagnose"),
+                         snapshot(self.kit / "skills/diagnose"))
+        self.assertTrue((self.project / ".claude/skills/diagnose").is_symlink())
+        self.assertTrue((self.project / ".claude/agents/reviewer.md").is_file())
+        self.assertTrue((self.project / ".codex/agents/reviewer.toml").is_file())
+
     def test_codex_instructions_preserve_quotes_backslashes_and_unicode(self):
         source = self.kit / "agents/reviewer/AGENT.md"
         text = source.read_text() + '\nExample: """quoted""", \\n, café.\n'
@@ -343,6 +377,30 @@ shutil.copytree = copytree
                 self.assertIn(name, result.stderr)
                 self.assertEqual(tracked.read_text(), "Hidden nested edit.\n")
 
+    def test_directory_traversal_errors_refuse_without_changes(self):
+        blocked = self.project / ".agents/skills/diagnose/blocked"
+        blocked.mkdir(parents=True)
+        (blocked / "local.md").write_text("Must survive an unreadable folder.\n")
+        self.commit(self.project)
+        fault = r'''
+from pathlib import Path
+import os
+import sys
+
+original = os.scandir
+blocked = Path(sys.argv[2]) / ".agents/skills/diagnose/blocked"
+def scandir(path):
+    if Path(path) == blocked:
+        raise PermissionError("injected traversal error: " + str(path))
+    return original(path)
+os.scandir = scandir
+'''
+        before = snapshot(self.project, timestamps=True)
+        result = self.instrumented_install(fault)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("injected traversal error", result.stderr)
+        self.assertEqual(snapshot(self.project, timestamps=True), before)
+
     def test_uninitialised_gitlinks_at_above_and_below_managed_paths_refuse(self):
         for index, name in enumerate((".agents", ".agents/skills/diagnose",
                                       ".agents/skills/diagnose/notes",
@@ -450,6 +508,54 @@ shutil.copytree = copytree
         self.assertEqual(snapshot(self.project / ".agents/skills/diagnose"), expected_skill)
         self.assertEqual(snapshot(self.project / "loops"), expected_loop)
         self.assertEqual((self.project / ".claude/agents/reviewer.md").read_bytes(), reviewer)
+
+    def test_replace_objects_cannot_change_installed_commit_bytes(self):
+        name = "skills/diagnose/SKILL.md"
+        original = (self.kit / name).read_bytes()
+        replacement = self.base / "replacement"
+        replacement.write_bytes(original + b"\nReplacement object.\n")
+        replacement_oid = self.git(self.kit, "hash-object", "-w", str(replacement))
+        self.git(self.kit, "update-index", "--assume-unchanged", name)
+        self.git(self.kit, "replace", self.git(self.kit, "rev-parse", "HEAD:" + name),
+                 replacement_oid)
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.project / ".agents" / name).read_bytes(), original)
+
+    def test_symlink_skill_roots_are_skipped_and_inner_links_stay_links(self):
+        outside = self.base / "outside"
+        outside.mkdir()
+        (outside / "local.md").write_text("Outside the commit.\n")
+        (self.kit / "skills/outside").symlink_to(outside, target_is_directory=True)
+        (self.kit / "skills/diagnose/inner-link").symlink_to(outside, target_is_directory=True)
+        self.commit(self.kit)
+        before = snapshot(outside, timestamps=True)
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(os.path.lexists(self.project / ".agents/skills/outside"))
+        self.assertFalse(os.path.lexists(self.project / ".claude/skills/outside"))
+        inner = self.project / ".agents/skills/diagnose/inner-link"
+        self.assertTrue(inner.is_symlink())
+        self.assertEqual(os.readlink(inner), str(outside))
+        self.assertEqual(snapshot(outside, timestamps=True), before)
+
+    def test_symlinked_reviewer_and_loop_sources_refuse_without_changes(self):
+        for index, name in enumerate(("agents", "agents/reviewer", "agents/reviewer/AGENT.md",
+                                      "loops")):
+            with self.subTest(path=name):
+                source = self.kit / name
+                outside = self.base / ("source-" + str(index))
+                source.rename(outside)
+                source.symlink_to(outside, target_is_directory=outside.is_dir())
+                self.commit(self.kit)
+                try:
+                    result = self.assert_refused_unchanged()
+                    self.assertIn("loop source" if name == "loops" else "reviewer source",
+                                  result.stderr)
+                finally:
+                    source.unlink()
+                    outside.rename(source)
+                    self.commit(self.kit)
 
     def test_git_file_modes_and_symlinks_do_not_depend_on_umask(self):
         data = self.kit / "skills/diagnose/mode-data"
@@ -620,6 +726,44 @@ shutil.copytree = copytree
         self.assert_refused_unchanged()
         for repo, before in indexes.items():
             self.assertEqual((repo / ".git/index").read_bytes(), before, str(repo))
+
+    def test_unrelated_non_utf8_index_filename_does_not_block_install(self):
+        unrelated = self.project / os.fsdecode(b"unrelated-\xff")
+        unrelated.write_bytes(b"Project owned.\n")
+        self.commit(self.project)
+        before = unrelated.stat()
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(unrelated.read_bytes(), b"Project owned.\n")
+        self.assertEqual(unrelated.stat().st_mode, before.st_mode)
+        self.assertEqual(unrelated.stat().st_mtime_ns, before.st_mtime_ns)
+        self.assertEqual((self.project / ".kit-version").read_text(),
+                         self.git(self.kit, "rev-parse", "HEAD") + "\n")
+
+    def test_git_status_warnings_refuse_without_changes(self):
+        for repo in (self.kit, self.project):
+            with self.subTest(repository=repo.name):
+                project = self.repo("warning-" + repo.name)
+                warning_root = self.kit if repo == self.kit else project
+                fault = r'''
+from pathlib import Path
+import subprocess
+import sys
+
+original = subprocess.run
+warning_root = WARNING_ROOT
+def run(command, *args, **kwargs):
+    result = original(command, *args, **kwargs)
+    if command[0] == "git" and "status" in command and str(warning_root) in command:
+        result.stderr = b"warning: injected status warning\n"
+    return result
+subprocess.run = run
+'''.replace("WARNING_ROOT", repr(str(warning_root)))
+                before = snapshot(project, timestamps=True)
+                result = self.instrumented_install(fault, project)
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn("warning: injected status warning", result.stderr)
+                self.assertEqual(snapshot(project, timestamps=True), before)
 
     def test_other_git_failures_include_gits_error_message(self):
         (self.kit / ".git/HEAD").write_text("invalid HEAD\n")

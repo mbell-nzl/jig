@@ -1,4 +1,6 @@
 #!/bin/sh
+# Guard against uncommitted work at managed paths, wrong directories and stale or
+# edited jig checkouts, not adversarial repositories or concurrent writers.
 exec python3 -I - "$0" "$@" <<'PY'
 import io
 from contextlib import ExitStack
@@ -23,22 +25,33 @@ def git(root, *args, raw=False, input=None):
     config = {"GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"}
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k in config}
     env["GIT_OPTIONAL_LOCKS"] = "0"
-    output = subprocess.check_output(["git", "--literal-pathspecs", "-C", str(root),
-                                      *args], env=env, input=input, stderr=subprocess.PIPE)
+    env["GIT_NO_REPLACE_OBJECTS"] = "1"
+    result = subprocess.run(["git", "--literal-pathspecs", "-C", str(root), *args],
+                            env=env, input=input, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, check=True)
+    if args[0] == "status" and result.stderr:
+        refuse("git status reported a warning:\n" + os.fsdecode(result.stderr).strip())
+    output = result.stdout
     return output if raw else output.decode().rstrip("\n")
 
 
 def read_commit(kit, commit, source):
-    entries = []
-    for entry in git(kit, "ls-tree", "-r", "-z", commit, "--",
+    entries, skills = [], []
+    for entry in git(kit, "ls-tree", "-r", "-t", "-z", commit, "--",
                      "skills", "agents", "loops", raw=True).split(b"\0"):
         if not entry:
             continue
         metadata, name = entry.split(b"\t", 1)
         mode, kind, oid = metadata.split()
+        target = source / os.fsdecode(name)
+        if mode == b"040000" and kind == b"tree":
+            target.mkdir(parents=True, exist_ok=True)
+            if name.startswith(b"skills/") and name.count(b"/") == 1:
+                skills.append(target)
+            continue
         if mode not in (b"100644", b"100755", b"120000") or kind != b"blob":
             refuse("unsupported source mode " + mode.decode() + ": " + os.fsdecode(name))
-        entries.append((mode, oid, source / os.fsdecode(name)))
+        entries.append((mode, oid, target))
     blobs = io.BytesIO(git(kit, "cat-file", "--batch", raw=True,
                            input=b"".join(oid + b"\n" for _, oid, _ in entries)))
     for mode, oid, target in entries:
@@ -52,6 +65,7 @@ def read_commit(kit, commit, source):
         else:
             target.write_bytes(data)
             target.chmod(0o755 if mode == b"100755" else 0o644)
+    return skills
 
 
 def same(left, right):
@@ -65,6 +79,10 @@ def same(left, right):
             and left.read_bytes() == right.read_bytes())
 
 
+def walk_error(error):
+    raise error
+
+
 def check_repository(target, repository):
     directory = target if target.is_dir() and not target.is_symlink() else target.parent
     while not directory.exists():
@@ -72,13 +90,13 @@ def check_repository(target, repository):
     if git(directory, "rev-parse", "--show-toplevel") != repository:
         refuse("managed path belongs to a different repository: " + str(target))
     if target.is_dir() and not target.is_symlink():
-        for folder, directories, files in os.walk(target):
+        for folder, directories, files in os.walk(target, onerror=walk_error):
             if ".git" in directories or ".git" in files:
                 refuse("nested repository in managed path: " + folder)
 
 
 def publish(project, copies, links, files):
-    # Stage missing parents as whole trees too, so publication needs only renames.
+    # Prepare managed leaves on their target filesystem; parents stay project owned.
     with ExitStack() as cleanup:
         areas, units = {}, {}
         for name in [*copies, *links, *files]:
@@ -90,12 +108,12 @@ def publish(project, copies, links, files):
             if (name in files and not target.is_symlink() and target.is_file()
                     and target.read_bytes() == files[name]):
                 continue
-            unit = target
-            while not unit.parent.exists():
-                unit = unit.parent
-            device = unit.parent.stat().st_dev
+            parent = target.parent
+            while not parent.exists():
+                parent = parent.parent
+            device = parent.stat().st_dev
             if device not in areas:
-                parent = project if project.stat().st_dev == device else unit.parent
+                parent = project if project.stat().st_dev == device else parent
                 areas[device] = Path(cleanup.enter_context(
                     tempfile.TemporaryDirectory(prefix=".jig-", dir=parent)))
             area = areas[device]
@@ -108,12 +126,13 @@ def publish(project, copies, links, files):
             else:
                 staged.write_bytes(files[name])
                 staged.chmod(0o644)
-            units[unit] = area
+            units[target] = area
         for unit, area in units.items():
             (area / "old" / unit.relative_to(project)).parent.mkdir(parents=True, exist_ok=True)
         # Every copy, render and comparison has succeeded before the first rename.
         for unit, area in units.items():
             staged = area / "new" / unit.relative_to(project)
+            unit.parent.mkdir(parents=True, exist_ok=True)
             if unit == project / "loops":
                 if not os.path.lexists(unit):
                     staged.rename(unit)
@@ -130,8 +149,11 @@ def publish(project, copies, links, files):
                 raise
 
 
-def install(project, source, commit, tags):
-    header, body = (source / "agents/reviewer/AGENT.md").read_text().split("\n---\n", 1)
+def install(project, source, commit, tags, skills):
+    reviewer = source / "agents/reviewer/AGENT.md"
+    if any(path.is_symlink() for path in (source / "agents", reviewer.parent, reviewer)):
+        refuse("reviewer source must be a real file in the commit")
+    header, body = reviewer.read_text().split("\n---\n", 1)
     fields = dict(line.split(": ", 1) for line in header.splitlines()[1:])
     # The source has only name and description; JSON strings are TOML basic strings.
     codex = "".join(key + " = " + json.dumps(value, ensure_ascii=False) + "\n"
@@ -143,19 +165,21 @@ def install(project, source, commit, tags):
              ".kit-version": commit + "\n" + (tags + "\n" if tags else "")}
     files = {name: content.encode("utf-8") for name, content in files.items()}
     copies, links = {}, {}
-    for skill in sorted((source / "skills").iterdir()):
-        if skill.is_dir():
-            copies[".agents/skills/" + skill.name] = skill
-            links[".claude/skills/" + skill.name] = "../../.agents/skills/" + skill.name
+    for skill in sorted(skills):
+        copies[".agents/skills/" + skill.name] = skill
+        links[".claude/skills/" + skill.name] = "../../.agents/skills/" + skill.name
     if not os.path.lexists(project / "loops"):
+        if (source / "loops").is_symlink():
+            refuse("loop source must be a real directory in the commit")
         copies["loops"] = source / "loops"
     paths = [*copies, *links, *files]
     repository = git(project, "rev-parse", "--show-toplevel")
-    for entry in git(project, "ls-files", "-s", "-z").split("\0"):
+    for entry in git(project, "ls-files", "-s", "-z", raw=True).split(b"\0"):
         if not entry:
             continue
-        metadata, name = entry.split("\t", 1)
-        if metadata.split()[0] == "160000":
+        metadata, name = entry.split(b"\t", 1)
+        name = os.fsdecode(name)
+        if metadata.split()[0] == b"160000":
             link = Path(name)
             if any(link == Path(path) or link in Path(path).parents or Path(path) in link.parents
                    for path in paths):
@@ -198,8 +222,8 @@ try:
     tags = "\n".join(sorted(git(kit, "tag", "--points-at", commit).splitlines()))
     os.umask(0o022)
     with tempfile.TemporaryDirectory(prefix="jig-source-") as folder:
-        read_commit(kit, commit, Path(folder))
-        install(project, Path(folder), commit, tags)
+        skills = read_commit(kit, commit, Path(folder))
+        install(project, Path(folder), commit, tags, skills)
 except subprocess.CalledProcessError as error:
     refuse(git_error(error))
 except (OSError, ValueError) as error:
