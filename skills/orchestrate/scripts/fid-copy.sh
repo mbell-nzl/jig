@@ -3,6 +3,7 @@
 #
 # With fid. Run from the project's checkout. Every call makes a fresh copy
 # in <dir>/repo; <dir> must not exist, and no part of its path may be a link.
+# The destination must be outside this repository's git common directory.
 # Refuses while the ledger is being written or changes during the copy.
 # Run with no loop or fid command running. The command runs in
 # <dir>/repo, with fid's user config and cache in <dir> (so no backup reaches
@@ -45,6 +46,12 @@ PY
 case $dir in *:*) stop "copy path contains ':'; choose a path that can prefix PATH" ;; esac
 root=$(git rev-parse --show-toplevel) || stop "not in a git checkout"
 common=$(git rev-parse --path-format=absolute --git-common-dir) || stop "git 2.31 or later is needed"
+python3 -I - "$dir" "$common" <<'PY' || stop "choose a destination outside the git common directory"
+import pathlib, sys
+destination, common = (pathlib.Path(p).resolve() for p in sys.argv[1:])
+if destination.is_relative_to(common):
+    sys.exit("copy destination is inside the git common directory")
+PY
 [ -d "$common/fid" ] || stop "no fid ledger in $common"
 [ ! -e "$common/fid/write.lock" ] || stop "the ledger is being written; try again once no loop or fid command is running"
 journal_state() {

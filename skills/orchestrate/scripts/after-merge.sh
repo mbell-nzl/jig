@@ -8,21 +8,34 @@
 # commit. Stops if the base branch moved on. When the merge
 # changed loops/, it stops before the fast-forward: restart any loop by hand.
 # With fid: pass --fid only for a merge the person approved; it checks the
-# current approval came first. --loop restarts the epic's loop with
-# fid-loop.sh. Read fid show afterwards to confirm completion, even on exit
-# 0. Needs gh, and fid and python3 for the fid steps.
+# current approval came first. With both flags, the task must belong to the
+# loop's epic. --loop restarts it with fid-loop.sh in the watched repository.
+# Read fid show afterwards to confirm completion, even on exit
+# 0. Needs gh and python3, and fid for the fid steps.
 # ORCH_POLL sets the seconds between reads (default 30); ORCH_WAIT sets the
 # most reads per wait (default 2880 for the merge, 20 for CI to appear, 240
 # for it to finish).
 # Exit: 0 done (or the loop's exit status with --loop), 1 stopped, 2 usage.
 set -uf
 
+# Keep git settings from redirecting the checkout or the restarted loop.
+if [ "${1:-}" != --git-isolated ]; then
+  exec python3 -I - "$0" "$@" 3<&0 <<'PY'
+import os, sys
+environment = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+os.dup2(3, 0)
+os.close(3)
+os.execve("/bin/sh", ["sh", sys.argv[1], "--git-isolated", *sys.argv[2:]], environment)
+PY
+fi
+shift
+
 usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0" >&2; exit 2; }
 task='' worktree='' epic=''
 while [ $# -gt 0 ]; do
   case $1 in
-    --fid) [ $# -ge 2 ] || usage; task=$2; shift 2 ;;
-    --loop) [ $# -ge 3 ] || usage; worktree=$2 epic=$3; shift 3 ;;
+    --fid) [ $# -ge 2 ] && [ -n "$2" ] || usage; task=$2; shift 2 ;;
+    --loop) [ $# -ge 3 ] && [ -n "$2" ] && [ -n "$3" ] || usage; worktree=$2 epic=$3; shift 3 ;;
     -*) usage ;;
     *) break ;;
   esac
@@ -32,6 +45,7 @@ repo=$1 pr=$2
 shift 2
 for required in "$@"; do [ -n "$required" ] || usage; done
 case $task in *[!A-Za-z0-9-]*) usage ;; esac
+case $epic in *[!A-Za-z0-9-]*) usage ;; esac
 stop() { echo "stopped: $*"; exit 1; }
 poll=${ORCH_POLL:-30}
 root=$(git rev-parse --show-toplevel) || stop "not in a git checkout"
@@ -54,15 +68,12 @@ EOF
   sleep "$poll"
 done
 echo "#$pr merged at $commit ($merged_at)"
-out=$(gh pr view "$pr" --repo "$repo" --json headRefOid,files \
-  --jq '.headRefOid, (.files[].path)') || stop "couldn't read #$pr's head and changed files"
-head=$(printf '%s\n' "$out" | head -n 1)
+head=$(gh pr view "$pr" --repo "$repo" --json headRefOid --jq .headRefOid) || stop "couldn't read #$pr's head"
 [ -n "$head" ] || stop "#$pr has no head"
-files=$(printf '%s\n' "$out" | sed '1d')
 
 if [ -n "$task" ]; then
   out=$(fid show "$task" --json) || stop "fid show failed while checking $task's approval"
-  approval=$(printf '%s\n' "$out" | python3 -I "$scripts/fid-approval.py" approval "$task" "$repo" "$pr" "$head") || stop "couldn't read $task's approval"
+  approval=$(printf '%s\n' "$out" | python3 -I "$scripts/fid-approval.py" approval "$task" "$repo" "$pr" "$head" "$epic") || stop "couldn't read $task's approval"
   currency=${approval%% *} approved=${approval#* }
   first=$(printf '%s\n%s\n' "$approved" "$merged_at" | sort | head -n 1)
   if [ "$currency" != current ]; then
@@ -107,13 +118,19 @@ echo "CI passed on $commit"
 
 git -C "$root" fetch -q origin || stop "git fetch failed"
 [ "$(git -C "$root" rev-parse "origin/$base")" = "$commit" ] || stop "origin/$base moved on from $commit; check its CI before restarting"
-if printf '%s\n' "$files" | grep -q '^loops/' || ! git -C "$root" diff --quiet HEAD "$commit" -- loops/; then
-  stop "the merge changed loops/: the checkout isn't fast-forwarded. Once no loop is running, run 'git merge --ff-only origin/$base' and restart the loop by hand"
+git -C "$root" diff --quiet "$commit^1" "$commit" -- loops/
+merge_loops=$?
+[ "$merge_loops" -le 1 ] || stop "couldn't compare the merge commit with its first parent for loops/"
+git -C "$root" diff --quiet HEAD "$commit" -- loops/
+checkout_loops=$?
+[ "$checkout_loops" -le 1 ] || stop "couldn't compare the checkout with the merge commit for loops/"
+if [ "$merge_loops" -eq 1 ] || [ "$checkout_loops" -eq 1 ]; then
+  stop "the merge changed loops/: the checkout isn't fast-forwarded. Once no loop is running, run 'git merge --ff-only --no-overwrite-ignore origin/$base' and restart the loop by hand"
 fi
 branch=$(git -C "$root" symbolic-ref -q --short HEAD)
 status=$(git -C "$root" status --porcelain) || stop "couldn't read checkout status"
 if [ "$branch" = "$base" ] && [ -z "$status" ]; then
-  git -C "$root" merge -q --ff-only "$commit" || stop "the fast-forward to $commit failed"
+  git -C "$root" merge -q --ff-only --no-overwrite-ignore "$commit" || stop "the fast-forward to $commit failed"
   echo "fast-forwarded to $(git -C "$root" rev-parse --short HEAD)"
 else
   stop "checkout not fast-forwarded: it is on ${branch:-a detached head}, not $base, or has changes"
@@ -122,4 +139,6 @@ status=$(git -C "$root" status --porcelain) || stop "couldn't read checkout stat
 [ "$(git -C "$root" rev-parse HEAD)" = "$commit" ] && [ -z "$status" ] || stop "checkout changed after the fast-forward"
 
 [ -n "$worktree" ] || exit 0
+LOOP_GH_REPO=$repo
+export LOOP_GH_REPO
 exec sh "$scripts/fid-loop.sh" --at "$commit" "$worktree" "$epic"

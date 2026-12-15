@@ -5,8 +5,9 @@
 # request's head to finish, then merges only if the head is still
 # <reviewed-head>, every check and workflow run finished without failure,
 # and each named check succeeded in a pull_request run on that head. Take the required
-# names from the orchestration doc. Refuses draft PRs. Runs the precondition
-# command immediately before requesting the merge; a failure stops it.
+# names from the orchestration doc. Refuses draft PRs and a head shared by
+# another open PR. After the comment, runs the precondition, checks the draft
+# state and expiry, then requests the merge; a failure stops it.
 # Pins the merge to that head. <prefix> names the delegation: it is the
 # merge commit's body and starts a comment posted before requesting the merge.
 # --until is the delegation's last local calendar date, inclusive. The command
@@ -92,11 +93,16 @@ while :; do
 done
 
 check_expiry
-ORCH_MERGE_REPO=$repo ORCH_MERGE_PR=$pr ORCH_MERGE_HEAD=$sha "$@" || stop "the precondition command refused the merge"
-check_pr
+open=$(gh pr list --repo "$repo" --state open --limit 1000 --json number,headRefOid \
+  --jq '.[] | "\(.number) \(.headRefOid)"') || stop "couldn't read open PR heads"
+[ "$(printf '%s\n' "$open" | sed '/^$/d' | wc -l)" -lt 1000 ] || stop "too many open PRs to verify their heads"
+other=$(printf '%s\n' "$open" | awk -v pr="$pr" -v sha="$sha" '$1 != pr && $2 == sha { print $1; exit }')
+[ -z "$other" ] || stop "#$other also has the reviewed head $sha; check its CI separately"
 gh pr comment "$pr" --repo "$repo" \
   --body "$prefix Merging under this delegation: #$pr, pinned to the reviewed head $sha once its checks passed." > /dev/null ||
   stop "couldn't post the delegation comment"
+ORCH_MERGE_REPO=$repo ORCH_MERGE_PR=$pr ORCH_MERGE_HEAD=$sha "$@" || stop "the precondition command refused the merge"
+check_pr
 check_expiry
 gh pr merge "$pr" --repo "$repo" "$method" --match-head-commit "$sha" --body "$prefix" || stop "gh pr merge failed"
 line=$(gh pr view "$pr" --repo "$repo" --json state,mergeCommit \

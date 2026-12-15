@@ -94,6 +94,14 @@ It belongs in Mark's **orchestration doc**, under Sessions.
 
 ## Use
 
+- 2026-12-15: PR #18 fix round 4 adds scratch regressions for a hold or
+  expiry during the delegation comment, expiry during the precondition,
+  open PRs sharing a head, merge-parent loop comparisons over 100 files
+  and moves out of `loops/`, intervening loop changes, missing comparison
+  history, task/epic and repository restart binding, ignored run logs,
+  watcher git isolation, colon scratch roots, stub resolution and copy
+  destinations inside git metadata. These remain scratch trials.
+
 - 2026-12-15: PR #18 fix round 3 adds scratch regressions for failed temp
   allocation, same-name jobs from other events, a mismatched merge identity,
   expiry during CI, a resumed watcher after a loop change, git settings

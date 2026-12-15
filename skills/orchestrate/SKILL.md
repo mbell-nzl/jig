@@ -17,7 +17,7 @@ points are `session.sh`, `post-once.sh`, `rehearse.sh`,
 `merge-when-green.sh` and `after-merge.sh`.
 Run them with `sh`; without arguments each prints its usage. `ci-state.sh`
 is their shell helper. They use `gh`, for GitHub; on another host, take
-the same steps with its tools.
+the same steps with its tools. The watcher also needs Python 3.
 
 ## 1. Pick up
 
@@ -126,7 +126,8 @@ The orchestration doc gives each delegation a date, a scope and a prefix.
   outside them waits for the person, however harmless it looks.
 - Start each delegated act (a merge's comment, an answer) with the prefix,
   and log it.
-- To stop a delegated merge in flight, the person marks the PR draft.
+- In projects without the loop, the person stops a delegated merge in
+  flight by marking the PR draft.
   The merge script rechecks that state just before requesting the merge.
 - Ground a delegated answer in the brief and recorded decisions; pick the
   more reversible option and flag it in your next report. An answer that
@@ -195,8 +196,10 @@ The `fid-*.sh` scripts are additional shell entry points; run them with `sh`.
   `merge-when-green.sh` to recheck the hand-off, hold, listed merge and judge
   after the CI wait. The merge script supplies its own repository, PR and
   reviewed head through `ORCH_MERGE_REPO`, `ORCH_MERGE_PR` and
-  `ORCH_MERGE_HEAD`. The person can stop a delegated merge by placing a fid hold; that check
-  immediately before the merge sees it. The judge's call stays sealed until
+  `ORCH_MERGE_HEAD`. With fid, the person withdraws a delegated merge by
+  placing a fid hold. The loop marks draft PRs ready again; use the hold
+  while it runs. The final precondition sees holds placed during the wait
+  or delegation comment. The judge's call stays sealed until
   the person's first call, so never tell the person one before then. Log each delegated
   merge, so comparisons of the person's calls with the judge's leave it out.
 - Answer a parked question within a delegation with catch-up's `fid answer`
