@@ -15,17 +15,25 @@
 all managed paths before writing, replaces whole same-name folders, renders
 the two reviewer formats, records the commit and tags, and leaves an
 existing loop alone. Project checks include ignored content to protect
-uncommitted work. Following the orchestrator's reconciled review, round 1
-(2026-12-14), source folders now come from `git archive` of the recorded
-commit. Tracked and untracked, not-ignored source changes still refuse;
+uncommitted work. Following the orchestrator's reconciled reviews, rounds 1
+and 2 (2026-12-14 and 2026-12-15), source folders come from the recorded commit, listed
+with `git ls-tree` and read with `git cat-file --batch`. This bypasses local
+archive attributes and line-ending conversions. Files receive mode `0644`
+or `0755` from Git's executable bit; symlinks remain links and other modes
+refuse. Tracked and untracked, not-ignored source changes still refuse;
 ignored caches and empty untracked folders are not copied. This replaces
 the addendum's working-tree source rule under D2, open to Mark's veto.
 
 Parent directory checks and replacing leaf symlinks before writing keep
 writes within managed paths. Managed paths in other repositories and
 project files with `assume-unchanged` or `skip-worktree` flags refuse before
-writes. Folder copies are staged beside their targets and renamed only
-after copying succeeds, so a failed copy cannot leave a truncated loop.
+writes. Index gitlinks at, above or below managed paths also refuse, even
+without an initialised submodule. The project path must be the work tree
+root. All copies, relative links and rendered files are staged on their
+target filesystem before any target is published. Missing parent trees are
+prepared too, so publication uses only renames. Existing files are compared
+as bytes. A preparation failure leaves the installed paths unchanged and a
+first install retryable. A loop created during preparation is left alone.
 Identical copies are skipped so repeating a committed install also
 preserves timestamps. Git routing environment variables are cleared for
 each git call; config-file selection is preserved so fixtures can isolate
@@ -47,6 +55,7 @@ the installer does not edit project ignore rules.
 installer as a process. It needs only Python 3.11's standard library, git
 and POSIX sh. Its fixtures ignore inherited git routing, global/system git
 configuration, signing and hooks, and use Mark's name with an empty email.
+Refusal tests also pin both repositories' index bytes against optional writes.
 They copy only tracked source paths, so the loop self-test's ignored caches
 do not enter the fixtures.
 

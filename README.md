@@ -33,7 +33,7 @@ reviewer have a `SOURCES.md` recording sources, licences and changes.
 ## Install
 
 Use git, a POSIX shell and Python 3.9 or later. Check out the jig tag you
-want, then run the script from anywhere, naming the project work tree:
+want, then run the script from anywhere, naming the project work tree root:
 
 ```sh
 git -C /home/mark/projects/jig switch --detach v0.1.0
@@ -49,7 +49,9 @@ real folders in `.claude/skills/`. It
 renders `.claude/agents/reviewer.md` and `.codex/agents/reviewer.toml`, and
 writes the jig commit and any tags on it to `.kit-version`, one per line,
 with tags sorted by name. Ignored files and empty untracked folders in jig
-are not part of that commit and are not copied.
+are not part of that commit and are not copied. Files come directly from
+Git blobs, without checkout or archive conversions, with modes `0644` or
+`0755` from Git's executable bit; committed symlinks remain links.
 It copies `loops/` only when that path is absent. Other skills, agents and
 project files stay as they are.
 
@@ -63,15 +65,19 @@ Project ignore rules can hide a copied folder: kauri's `build/` rule hides
 `.agents/skills/build/`. Use `git add -f <path>` for an ignored kit path,
 then review `git diff --cached`. The installer leaves ignore rules alone.
 
-The project must be a git work tree. The installer refuses before writing
-if any managed path has staged, unstaged, untracked or ignored changes, or
-if jig's `skills/`, `agents/` or `loops/` has tracked or untracked,
+The project path must be the root of a git work tree. The installer refuses
+before writing if any managed path has staged, unstaged, untracked or ignored
+changes, or if jig's `skills/`, `agents/` or `loops/` has tracked or untracked,
 not-ignored changes. It reports the offending git status lines. Commit or
 remove those changes before retrying. It also refuses managed project files
 marked `assume-unchanged` or `skip-worktree`; clear those flags before
 retrying. Managed paths must stay in the project's repository, with real
-parent directories. An existing `loops/` is project owned and does not block
-installation when dirty.
+parent directories. A gitlink at, above or below a managed path also refuses,
+even when its submodule is not initialised. An existing `loops/` is project
+owned and does not block installation when dirty. All copies and rendered
+files finish in staging before publication by renames. A preparation failure
+leaves installed paths unchanged; retry after resolving the failure. A `loops/`
+created during preparation stays project owned.
 
 Only `plan-work`, `build` and `diagnose` may trigger on their own. Run the
 other skills by name: `/grill` in Claude Code or `$grill` in Codex, for

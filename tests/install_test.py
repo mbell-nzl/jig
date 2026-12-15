@@ -66,11 +66,20 @@ class InstallTest(unittest.TestCase):
                  "-c", "commit.gpgSign=false", "-c", "core.hooksPath=/dev/null",
                  "commit", "-qm", "Fixture")
 
-    def install(self, project=None, *args, env=None, cwd=None):
+    def install(self, project=None, *args, env=None, cwd=None, umask=-1):
         return subprocess.run(["sh", str(self.kit / "install.sh"),
                                str(project or self.project), *args],
                               cwd=cwd or self.base, env=env or self.env, text=True,
-                              capture_output=True)
+                              capture_output=True, umask=umask)
+
+    def instrumented_install(self, code, project=None):
+        runner = code + r'''
+script = Path(sys.argv[1]).read_text().split("<<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+exec(compile(script, sys.argv[1], "exec"))
+'''
+        return subprocess.run([sys.executable, "-I", "-c", runner,
+                               str(self.kit / "install.sh"), str(project or self.project)],
+                              cwd=self.base, env=self.env, capture_output=True, text=True)
 
     def assert_refused_unchanged(self, project=None, *, env=None):
         project = project or self.project
@@ -116,15 +125,10 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(self.git(self.project, "status", "--porcelain"), "")
 
     def test_failed_first_loop_copy_leaves_no_loop_and_retry_copies_it_whole(self):
-        self.assertEqual(self.install().returncode, 0)
-        self.commit(self.project)
-        shutil.rmtree(self.project / "loops")
-        self.commit(self.project)
         (self.kit / "loops/large.bin").write_bytes(b"x" * 131072)
         self.commit(self.kit)
-        before = snapshot(self.project, timestamps=True)
         # Apply a real file-size limit only at the destination copy boundary;
-        # the committed source archive must be unpacked before the fault.
+        # committed source blobs must be read before the fault.
         limited_copy = r'''
 from pathlib import Path
 import resource
@@ -145,19 +149,80 @@ def copytree(source, destination, *args, **kwargs):
     finally:
         resource.setrlimit(resource.RLIMIT_FSIZE, limits)
 shutil.copytree = copytree
-script = Path(sys.argv[1]).read_text().split("<<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
-exec(compile(script, sys.argv[1], "exec"))
 '''
-        result = subprocess.run([sys.executable, "-I", "-c", limited_copy,
-                                 str(self.kit / "install.sh"), str(self.project)],
-                                cwd=self.base, env=self.env, capture_output=True, text=True)
-        self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertIn("File too large", result.stderr)
-        self.assertFalse((self.project / "loops").exists())
-        self.assertEqual(snapshot(self.project, timestamps=True), before)
+        for fresh in (True, False):
+            with self.subTest(fresh=fresh):
+                project = self.project if fresh else self.repo("previous-install")
+                if not fresh:
+                    self.assertEqual(self.install(project).returncode, 0)
+                    self.commit(project)
+                    shutil.rmtree(project / "loops")
+                    self.commit(project)
+                before = snapshot(project, timestamps=True)
+                result = self.instrumented_install(limited_copy, project)
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn("File too large", result.stderr)
+                self.assertEqual(snapshot(project, timestamps=True), before)
+                self.assertEqual(self.git(project, "status", "--porcelain"), "")
+                result = self.install(project)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(snapshot(project / "loops"), snapshot(self.kit / "loops"))
+                self.assertTrue((project / ".agents/skills/diagnose/SKILL.md").is_file())
+                self.assertTrue((project / ".claude/skills/diagnose").is_symlink())
+                self.assertTrue((project / ".codex/agents/reviewer.toml").is_file())
+                self.assertEqual((project / ".kit-version").read_text(),
+                                 self.git(self.kit, "rev-parse", "HEAD") + "\n")
+
+    def test_existing_version_is_compared_as_bytes(self):
+        (self.project / ".kit-version").write_bytes("old version\n".encode("utf-16"))
+        self.commit(self.project)
         result = self.install()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(snapshot(self.project / "loops"), snapshot(self.kit / "loops"))
+        self.assertEqual((self.project / ".kit-version").read_bytes(),
+                         (self.git(self.kit, "rev-parse", "HEAD") + "\n").encode())
+
+    def test_late_rendered_file_failure_publishes_nothing(self):
+        fault = r'''
+from pathlib import Path
+import sys
+
+original = Path.write_bytes
+project = Path(sys.argv[2])
+def write_bytes(path, data):
+    if path.name == ".kit-version" and project in path.parents:
+        raise OSError("injected version write failure")
+    return original(path, data)
+Path.write_bytes = write_bytes
+'''
+        before = snapshot(self.project, timestamps=True)
+        result = self.instrumented_install(fault)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("injected version write failure", result.stderr)
+        self.assertEqual(snapshot(self.project, timestamps=True), before)
+        self.assertEqual(self.git(self.project, "status", "--porcelain"), "")
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_loop_created_after_staging_is_left_alone(self):
+        race = r'''
+from pathlib import Path
+import shutil
+import sys
+
+original = shutil.copytree
+project = Path(sys.argv[2])
+def copytree(source, destination, *args, **kwargs):
+    result = original(source, destination, *args, **kwargs)
+    if Path(source).name == "loops" and project in Path(destination).parents:
+        (project / "loops").mkdir()
+        (project / "loops/local.md").write_text("Created during staging.\n")
+    return result
+shutil.copytree = copytree
+'''
+        result = self.instrumented_install(race)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(snapshot(self.project / "loops"),
+                         {"local.md": (0o644, None, b"Created during staging.\n")})
 
     def test_codex_instructions_preserve_quotes_backslashes_and_unicode(self):
         source = self.kit / "agents/reviewer/AGENT.md"
@@ -278,6 +343,38 @@ exec(compile(script, sys.argv[1], "exec"))
                 self.assertIn(name, result.stderr)
                 self.assertEqual(tracked.read_text(), "Hidden nested edit.\n")
 
+    def test_uninitialised_gitlinks_at_above_and_below_managed_paths_refuse(self):
+        for index, name in enumerate((".agents", ".agents/skills/diagnose",
+                                      ".agents/skills/diagnose/notes",
+                                      ".claude", ".claude/skills/diagnose",
+                                      ".codex/agents", ".codex/agents/reviewer.toml",
+                                      ".kit-version", "loops")):
+            with self.subTest(path=name):
+                project = self.repo("gitlink-" + str(index))
+                self.git(project, "update-index", "--add", "--cacheinfo",
+                         "160000," + self.git(self.kit, "rev-parse", "HEAD") + "," + name)
+                self.git(project, "-c", "user.name=Mark", "-c", "user.email=",
+                         "-c", "commit.gpgSign=false", "-c", "core.hooksPath=/dev/null",
+                         "commit", "-qm", "Uninitialised gitlink")
+                if name == "loops":
+                    result = self.assert_refused_unchanged(project)
+                    self.assertIn("gitlink", result.stderr)
+                local = project / (".agents/skills/diagnose/local.md" if name == ".agents"
+                                   else name + "/local.md")
+                local.parent.mkdir(parents=True)
+                local.write_text("Hidden by an uninitialised gitlink.\n")
+                self.git(project, "config", "diff.ignoreSubmodules", "all")
+                self.assertEqual(self.git(project, "status", "--porcelain"), "")
+                if name == "loops":
+                    # An existing loop is project owned, even as a gitlink.
+                    result = self.install(project)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                else:
+                    result = self.assert_refused_unchanged(project)
+                    self.assertIn("gitlink", result.stderr)
+                    self.assertIn(name, result.stderr)
+                self.assertEqual(local.read_text(), "Hidden by an uninitialised gitlink.\n")
+
     def test_deleted_managed_file_refuses(self):
         self.assertEqual(self.install().returncode, 0)
         self.commit(self.project)
@@ -330,6 +427,61 @@ exec(compile(script, sys.argv[1], "exec"))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.project / ".agents/skills/diagnose/cache.bin").exists())
 
+    def test_loop_ignores_working_cache_and_hidden_tracked_edit(self):
+        expected = snapshot(self.kit / "loops")
+        (self.kit / ".gitignore").write_text("cache.bin\n")
+        self.commit(self.kit)
+        (self.kit / "loops/cache.bin").write_bytes(b"ignored loop cache\n")
+        self.git(self.kit, "update-index", "--skip-worktree", "loops/loop.py")
+        (self.kit / "loops/loop.py").write_text("Hidden loop edit.\n")
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(snapshot(self.project / "loops"), expected)
+
+    def test_local_archive_settings_do_not_change_installed_bytes(self):
+        expected_skill = snapshot(self.kit / "skills/diagnose")
+        expected_loop = snapshot(self.kit / "loops")
+        reviewer = (self.kit / "agents/reviewer/AGENT.md").read_bytes()
+        self.git(self.kit, "config", "core.autocrlf", "true")
+        (self.kit / ".git/info/attributes").write_text(
+            "skills/diagnose/SKILL.md export-ignore\n")
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(snapshot(self.project / ".agents/skills/diagnose"), expected_skill)
+        self.assertEqual(snapshot(self.project / "loops"), expected_loop)
+        self.assertEqual((self.project / ".claude/agents/reviewer.md").read_bytes(), reviewer)
+
+    def test_git_file_modes_and_symlinks_do_not_depend_on_umask(self):
+        data = self.kit / "skills/diagnose/mode-data"
+        data.write_bytes(b"committed bytes\x00\xff\n")
+        data.chmod(0o664)
+        executable = self.kit / "skills/diagnose/mode-script"
+        executable.write_text("#!/bin/sh\nexit 0\n")
+        executable.chmod(0o775)
+        (self.kit / "skills/diagnose/mode-link").symlink_to("mode-data")
+        self.commit(self.kit)
+        for mask in (0o000, 0o077, 0o777):
+            with self.subTest(umask=oct(mask)):
+                project = self.repo("umask-" + str(mask))
+                result = self.install(project, umask=mask)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                target = project / ".agents/skills/diagnose"
+                self.assertEqual((target / "mode-data").read_bytes(), data.read_bytes())
+                self.assertEqual(stat.S_IMODE((target / "mode-data").stat().st_mode), 0o644)
+                self.assertEqual(stat.S_IMODE((target / "mode-script").stat().st_mode), 0o755)
+                self.assertTrue((target / "mode-link").is_symlink())
+                self.assertEqual(os.readlink(target / "mode-link"), "mode-data")
+
+    def test_source_gitlink_mode_refuses_without_project_changes(self):
+        self.git(self.kit, "update-index", "--add", "--cacheinfo",
+                 "160000," + self.git(self.kit, "rev-parse", "HEAD") + ",skills/gitlink")
+        self.git(self.kit, "-c", "user.name=Mark", "-c", "user.email=",
+                 "-c", "commit.gpgSign=false", "-c", "core.hooksPath=/dev/null",
+                 "commit", "-qm", "Source gitlink")
+        self.git(self.kit, "config", "diff.ignoreSubmodules", "all")
+        result = self.assert_refused_unchanged()
+        self.assertIn("160000", result.stderr)
+
     def test_empty_untracked_kit_folder_leaves_project_skill_untouched(self):
         (self.kit / "skills/zoom-out").mkdir()
         for name in (".agents/skills/zoom-out", ".claude/skills/zoom-out"):
@@ -362,6 +514,7 @@ exec(compile(script, sys.argv[1], "exec"))
                 self.assertEqual((project / destination).read_bytes(), original)
 
     def test_newer_tag_updates_copies_version_and_removes_stale_skill_files(self):
+        self.git(self.kit, "tag", "v0.0.1-previous")
         self.assertEqual(self.install().returncode, 0)
         stale = self.project / ".agents/skills/diagnose/stale.md"
         stale.write_text("committed local addition\n")
@@ -444,6 +597,29 @@ exec(compile(script, sys.argv[1], "exec"))
         self.git(self.base, "init", "--bare", "-q", str(bare))
         result = self.assert_refused_unchanged(bare)
         self.assertIn("project must be a git work tree", result.stderr)
+
+    def test_project_subdirectory_refuses_without_changes(self):
+        subdirectory = self.project / "sub"
+        subdirectory.mkdir()
+        (subdirectory / "local.md").write_text("Project subdirectory.\n")
+        self.commit(self.project)
+        result = self.assert_refused_unchanged(subdirectory)
+        self.assertIn("project must be the git work tree root", result.stderr)
+
+    def test_refusals_leave_both_git_indexes_byte_identical(self):
+        (self.project / ".kit-version").write_text("Committed project version.\n")
+        self.commit(self.project)
+        # Discard cached stat information so status would refresh either index
+        # unless the installer disables Git's optional writes itself.
+        for repo in (self.project, self.kit):
+            self.git(repo, "read-tree", "HEAD")
+        self.env["GIT_OPTIONAL_LOCKS"] = "1"
+        (self.project / ".kit-version").write_text("Dirty project version.\n")
+        indexes = {repo: (repo / ".git/index").read_bytes()
+                   for repo in (self.project, self.kit)}
+        self.assert_refused_unchanged()
+        for repo, before in indexes.items():
+            self.assertEqual((repo / ".git/index").read_bytes(), before, str(repo))
 
     def test_other_git_failures_include_gits_error_message(self):
         (self.kit / ".git/HEAD").write_text("invalid HEAD\n")
