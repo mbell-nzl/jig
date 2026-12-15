@@ -26,7 +26,8 @@ At the start of every session:
    so reconcile before acting. For each item in flight, check whether its
    PR merged, whether CI passed on the merge, and what a stopped session
    left (commits, a pushed branch, its `status` file). Do any step a dead
-   watcher missed; restart only the watchers still needed.
+   watcher missed; restart only the watchers still needed, keeping their
+   output and process IDs as step 5 says.
 
 Done when a new log entry gives each in-flight item's current state.
 
@@ -43,22 +44,24 @@ approved the epic.
    the person asks for them.
 2. Read [sessions.md](sessions.md) before writing a prompt. Run each session
    with `scripts/session.sh` as a background task, and wait on it by its
-   task or process ID (`&`, then `wait <pid>`), never by searching processes.
+   harness task ID, or use `&` and `wait <pid>` in the same shell command.
 3. When it ends, read its `status`. `failed`: see what it left, then rerun
    only it. `ok` with a `question.md`: bring the question to the person, or
-   answer it within a delegation, then start a fresh session. `ok`: push the
-   branch and open the PR from its `pr.md`, saying which model wrote it and
-   that you opened it.
+   answer it within a delegation, then start a fresh session in `build-2/`
+   (then `build-3/`, and so on), with the question and answer in its prompt.
+   `ok`: push the branch and open the PR from its `pr.md`, saying which model
+   wrote it and that you opened it.
 
 Done when the task's PR is open, or its question is with the person.
 
 ## 4. Review
 
-1. Two fresh sessions on different models review the PR independently,
-   each in its own detached worktree at the PR's head. Use a model other
-   than the builder's whenever one is available, and say so in the review
-   when none is.
-2. Reconcile both reviews into one numbered list. Check each finding only
+1. The reviewers the orchestration doc names (by default two, on different
+   models) review the PR independently in fresh sessions,
+   each in its own detached worktree at the PR's head. Use another model
+   when the doc's model and usage rules allow it; name a fresh same-model
+   fallback in the review when they don't.
+2. Reconcile the reviews into one numbered list. Check each finding only
    one reviewer raised against the code, brief and sources before listing
    it or answering it. A disagreement, or a finding that needs the person's
    decision, goes to them with both views and your pick.
@@ -87,11 +90,16 @@ and CI passed on the reviewed head.
    catch-up, whose merge command is pinned to the reviewed head, in one
    gated line with the approval when the person approves too.
 3. A delegated merge is never high-risk work. Run
-   `scripts/merge-when-green.sh` with the delegation's prefix; it merges
-   only when CI passed on the reviewed head, pinned to that head.
+   `scripts/merge-when-green.sh` with the delegation's prefix and, after
+   `--`, a command that rechecks its terms immediately before the merge.
+   It requires finished workflow runs and at least one successful check
+   and run on the reviewed head, and pins the merge to that head.
 4. Once a merge is due, run `scripts/after-merge.sh` in the background: it
-   waits for the merge and for CI on it, then fast-forwards your checkout.
-   Then remove the task's worktrees.
+   waits for the merge and CI on it, then fast-forwards your checkout to
+   that exact commit. Keep each watcher's output and process ID under
+   `.orchestration/`; for example, in one shell command:
+   `sh <scripts>/after-merge.sh <repo> <pr> > .orchestration/watch-<pr>-<run>.log 2>&1 & pid=$!; echo "$pid" > .orchestration/watch-<pr>-<run>.pid; wait "$pid"`.
+   Check the result before removing the task's worktrees.
 
 Done when the PR has merged with CI passing, or the person has it as
 "Ready for you to merge".
@@ -140,22 +148,34 @@ The orchestration doc gives each delegation a date, a scope and a prefix.
 - Start from `fid status`; catch-up's With fid says how to report it and
   gives the person's commands. Read the ledger with `fid sql` when a command
   shows too little.
-- The loop, `loops/loop.py` (see `loops/README.md`), does steps 3 and 4.
+- The loop, `loops/loop.py` (see `loops/README.md`), builds and picks review
+  streams by policy, records rounds and routes rework. You still handle
+  step 4's disagreements and decisions, check findings left without a fix
+  session (including open minors after APPROVE), and ask for the whole kind
+  to be closed when it recurs. fid posts the recorded rounds; use step 4's
+  posting and fresh reviews for reviews you arrange outside the loop.
   Run one per epic in the background, each in its own worktree with its
   own `LOOP_EPIC`: `scripts/fid-loop.sh [--when-approved] <worktree> <epic>`,
   after exporting `LOOP_BACKLOG_EPIC` and the agent settings the
   orchestration doc names. The loop files builders' "Left over" items; list
   the new tasks for the person's `fid accept`.
-- Give `after-merge.sh` `--fid <task>` to check the person's approval came
-  before the merge, and `--loop <worktree> <epic>` to restart the loop,
-  which marks the task done. When a merge changes `loops/`, it stops before
+- Give `after-merge.sh` `--fid <task>` only for a merge the person approved,
+  to check the current approval came before the merge, and
+  `--loop <worktree> <epic>` to restart the loop,
+  which attempts to mark the task done. At pick-up, after the loop stops,
+  and before cleanup or handing over an epic's close, read `fid show <task>
+  --json` and check its recorded completion and `issue.status == "done"`.
+  A batch `done` may refuse a task even on exit 0; finish the missing step
+  before proceeding. When a merge changes `loops/`, it stops before
   the fast-forward: once no loop is running, fast-forward and restart each
   loop by hand. Hand over an epic's close command only once its last task
   is done.
 - A delegated merge also needs a lane below Assured, approving required
   reviews, no merge hold, `fid status` listing the merge, and the judge's
-  MERGE on the hand-off: run `scripts/fid-judge.sh <hand-off> &&` before
-  `merge-when-green.sh`. The judge's call stays sealed until the person's
+  MERGE on the current hand-off. Pass
+  `-- sh <scripts>/fid-merge-ready.sh <task> <hand-off>` to
+  `merge-when-green.sh` to recheck the hand-off, hold, listed merge and judge
+  after the CI wait. The judge's call stays sealed until the person's
   first call, so never tell the person one before then. Log each delegated
   merge, so comparisons of the person's calls with the judge's leave it out.
 - Answer a parked question within a delegation with catch-up's `fid answer`
@@ -163,7 +183,9 @@ The orchestration doc gives each delegation a date, a scope and a prefix.
 - A reviewer you start yourself gets the head's passing `fid check` record
   in its prompt, so it doesn't rerun those checks.
 - Before installing a newer fid, rehearse it on a ledger copy:
-  `scripts/fid-copy.sh <dir> <new fid> rebuild`, then `status`, then
-  `export create` and `export validate`. Install it with no loop or fid
-  command running, and keep the old binary. Rehearse a batch of the
+  give `scripts/fid-copy.sh <new-dir> <command> [args...]` one script that
+  runs the new fid's `rebuild`, `status`, `export create` and
+  `export validate` in order. Every call requires a fresh directory without
+  links. Install it with no loop or fid command running, and keep the old
+  binary. Rehearse a batch of the
   person's commands on a copy the same way.

@@ -1,10 +1,15 @@
 #!/bin/sh
-# Usage: fid-loop.sh [--when-approved] <worktree> <epic>
+# Usage: fid-loop.sh [--when-approved] [--at <commit>] <worktree> <epic>
 #
 # With fid. Run from the project's main checkout. Runs the project's loop,
 # loops/loop.py, for one epic in its own build worktree, creating the
 # worktree from origin/HEAD if it doesn't exist yet. --when-approved first
-# waits for the person's `fid epic approve` of <epic>. Sets LOOP_EPIC, and
+# waits for the person's `fid epic approve` of <epic>.
+# --at refuses if the wrapper's fetch moves origin/HEAD past the commit
+# whose CI passed, or if the main checkout is not clean at that commit.
+# An existing path must be the top of another registered worktree of this
+# repository. Needs fid, gh and python3.
+# Sets LOOP_EPIC, and
 # LOOP_GH_REPO from gh unless it is set; every other LOOP_* setting comes
 # from the environment. The loop's output goes to
 # .orchestration/out/loop-<epic>-<time>.log, whose last lines are printed.
@@ -14,35 +19,60 @@
 set -u
 
 usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0" >&2; exit 2; }
-when_approved=
-[ "${1:-}" = --when-approved ] && { when_approved=1; shift; }
+when_approved= expected=
+while [ $# -gt 0 ]; do
+  case $1 in
+    --when-approved) when_approved=1; shift ;;
+    --at) [ $# -ge 2 ] || usage; expected=$2; shift 2 ;;
+    -*) usage ;;
+    *) break ;;
+  esac
+done
 [ $# -eq 2 ] || usage
 worktree=$1 epic=$2
 case $epic in '' | *[!A-Za-z0-9-]*) usage ;; esac
 stop() { echo "loop not started: $*"; exit 1; }
 root=$(git rev-parse --show-toplevel) || stop "not in a git checkout"
 [ -f "$root/loops/loop.py" ] || stop "no loops/loop.py in $root"
+scripts=$(CDPATH= cd "$(dirname "$0")" && pwd) || exit 1
+common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 1
+case $worktree in /*) ;; *) worktree=$root/$worktree ;; esac
+validate_worktree() {
+  candidate=$(CDPATH= cd "$worktree" && pwd -P) || stop "couldn't open $worktree"
+  top=$(git -C "$candidate" rev-parse --show-toplevel) || stop "not a worktree: $worktree"
+  [ "$top" = "$candidate" ] || stop "$worktree is not the top of a worktree"
+  [ "$(git -C "$candidate" rev-parse --path-format=absolute --git-common-dir)" = "$common" ] || stop "$worktree belongs to another repository"
+  registered=$(git -C "$root" worktree list --porcelain) || exit 1
+  printf '%s\n' "$registered" | grep -Fx "worktree $candidate" > /dev/null || stop "$worktree is not registered"
+  main=$(printf '%s\n' "$registered" | sed -n '1s/^worktree //p')
+  [ "$candidate" != "$main" ] && [ "$candidate" != "$root" ] || stop "choose a worktree other than the main checkout"
+  worktree=$candidate
+}
+if [ -e "$worktree" ] || [ -L "$worktree" ]; then validate_worktree; fi
 
 if [ -n "$when_approved" ]; then
   reads=0
   while :; do
-    out=$(fid sql "select decided_at from person_decisions where kind = 'approve-epic' and subject_id = '$epic' limit 1") ||
-      stop "fid sql failed while checking $epic's approval"
-    approved=$(printf '%s\n' "$out" | sed -n 's/.*"decided_at":"\([^"]*\)".*/\1/p')
-    [ -z "$approved" ] || break
+    out=$(fid show "$epic" --json) || stop "fid show failed while checking $epic's approval"
+    approval=$(printf '%s\n' "$out" | python3 -I "$scripts/fid-approval.py" epic_approval "$epic") || stop "couldn't read $epic's approval"
+    [ "${approval%% *}" != current ] || break
     reads=$((reads + 1))
     [ "$reads" -lt "${ORCH_WAIT:-720}" ] || stop "$epic isn't approved yet; start this again to keep waiting"
     sleep "${ORCH_POLL:-60}"
   done
-  echo "$epic approved at $approved"
+  echo "$epic approved at ${approval#* }"
 fi
 
 # The loop never fetches: it reads the local origin/<default>.
 git -C "$root" fetch -q origin || stop "git fetch failed"
-case $worktree in /*) ;; *) worktree=$root/$worktree ;; esac
+if [ -n "$expected" ]; then
+  [ "$(git -C "$root" rev-parse origin/HEAD)" = "$expected" ] || stop "origin/HEAD moved on from $expected during the fetch"
+  [ "$(git -C "$root" rev-parse HEAD)" = "$expected" ] && [ -z "$(git -C "$root" status --porcelain)" ] || stop "main checkout is no longer clean at $expected"
+fi
 if [ ! -d "$worktree" ]; then
   git -C "$root" worktree add -q --detach "$worktree" origin/HEAD || stop "couldn't create $worktree"
 fi
+validate_worktree
 if [ -z "${LOOP_GH_REPO:-}" ]; then
   LOOP_GH_REPO=$(cd "$root" && gh repo view --json nameWithOwner --jq .nameWithOwner) || stop "set LOOP_GH_REPO"
 fi

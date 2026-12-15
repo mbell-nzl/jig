@@ -6,7 +6,8 @@ paths in a prompt as absolute paths.
 ## Where things go
 
 - Each session has a folder, `.orchestration/sessions/<task>/<step>/`, with
-  `<step>` one of `build`, `fix-r<n>` or `review-r<n>-<reviewer>`. Write the
+  `<step>` one of `build`, `build-2`, `build-3`, … for continuations,
+  `fix-r<n>` or `review-r<n>-<reviewer>`. Write the
   prompt, and anything the session reads after it, to `stdin.md` there.
   `session.sh` adds `stdout.txt`, `stderr.txt` and `status`.
 - The builder works in `.orchestration/worktrees/<task>`, on the task's
@@ -41,9 +42,11 @@ don't guess. Commit what you have, write the question to
 <folder>/question.md, say so in pr.md, and stop.
 ```
 
-A builder started after a question was answered gets the same prompt, plus
-the question, the answer and who gave it, and a line saying the branch
-holds the earlier session's commits.
+A builder started after a question was answered gets a new numbered folder
+(`build-2/`, then `build-3/`, …); the earlier folder stays `ok`. Give it the
+same prompt, plus the question, the answer and who gave it, and a line
+saying the branch holds the earlier session's commits. Point its output
+paths at the new folder. Retry a failed continuation in its own folder.
 
 ## Fix
 
@@ -92,8 +95,9 @@ You are running on <model>, effort <effort>.
 Profiles: <the profiles AGENTS.md names, such as code, test-adequacy>.
 Round <r>.
 The PR's title and description follow this prompt, then the brief.
-Another reviewer, on a different model, reviews this PR independently; you
-won't see its review.
+Review arrangement: <the orchestration doc's actual reviewers, models and
+streams, including whether a fresh same-model fallback is in use and why>.
+Each reviewer works independently; you won't see the others' reviews.
 ```
 
 In a later round, append the previous round's list and the fix session's

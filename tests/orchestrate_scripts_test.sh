@@ -6,15 +6,24 @@
 # python3; it touches no real repository, ledger or network.
 set -u
 
+# Re-exec before any git command, dropping every inherited GIT_* variable.
+if [ "${1:-}" != --isolated ]; then
+  exec python3 -I - "$0" "$@" <<'PY'
+import os, sys
+environment = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+environment.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+os.execve("/bin/sh", ["sh", sys.argv[1], "--isolated", *sys.argv[2:]], environment)
+PY
+fi
+shift
 here=$(cd "$(dirname "$0")/.." && pwd)
 S=$here/skills/orchestrate/scripts
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 cd "$T" || exit 1
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
-GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+GIT_CEILING_DIRECTORIES=$T
 GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@invalid GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@invalid
-export GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
+export GIT_CEILING_DIRECTORIES GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
 ORCH_POLL=0
 export ORCH_POLL
 
@@ -40,9 +49,24 @@ echo "$n" > "$STUB/$key.count"
 while [ "$n" -gt 0 ] && [ ! -e "$STUB/$key.$n" ]; do n=$((n - 1)); done
 [ "$n" -gt 0 ] || { echo "stub gh: no answer for $key" >&2; exit 99; }
 cat "$STUB/$key.$n"
+# An uncertain comment can succeed remotely even when gh returns failure.
+if [ "$key" = gh-pr-comment ]; then
+  prev=
+  for a in "$@"; do
+    if [ "$prev" = --body-file ]; then
+      cp "$a" "$STUB/comment-body"
+      awk 'BEGIN { printf "https://example.invalid/c/1\t" } { printf "%s\\n", $0 } END { printf "\n" }' "$a" > "$STUB/gh-pr-view-comments.1"
+    fi
+    prev=$a
+  done
+fi
+# Place a hold during a CI poll, before the precondition runs.
+if [ -e "$STUB/hold-during-wait" ] && [ "$key" = gh-run-list-status,conclusion ]; then
+  cp "$STUB/hold-during-wait" "$STUB/fid-status.1"
+fi
 exit "$(cat "$STUB/$key.$n.rc" 2>/dev/null || echo 0)"
 EOF
-sed 's/key="gh-\$1-\$2"/key="fid-$1"/; s/gh\.log/fid.log/; s/stub gh/stub fid/' "$T/bin/gh" > "$T/bin/fid"
+sed 's/key="gh-\$1-\$2"/key="fid-$1"; [ "$1" != show ] || key="$key-$2"/; s/gh\.log/fid.log/; s/stub gh/stub fid/' "$T/bin/gh" > "$T/bin/fid"
 chmod +x "$T/bin/gh" "$T/bin/fid"
 PATH=$T/bin:$PATH
 export PATH
@@ -57,6 +81,7 @@ project() {
   mkdir -p "$T/$1/loops"
   printf 'print("stub loop")\n' > "$T/$1/loops/loop.py"
   echo one > "$T/$1/f"
+  echo .orchestration/ > "$T/$1/.gitignore"
   git -C "$T/$1" add . && git -C "$T/$1" commit -qm one && git -C "$T/$1" push -q origin main
   git -C "$T/$1" remote set-head origin main
 }
@@ -90,20 +115,41 @@ check "session ignores an earlier attempt's result" '[ $? -eq 1 ] && has "$d/sta
 sh "$S/session.sh" "$d" pr.md '^# ' sh -c "read line; echo \"# \$line\" > '$d/pr.md'" > "$T/out"
 check "session reruns a failed session with its stdin" '[ $? -eq 0 ] && has "$d/pr.md" "^# prompt"'
 
+project continuation-repo
+git -C "$T/continuation-repo" checkout -qb task
+d=$T/continuation/build && mkdir -p "$d" && echo original > "$d/stdin.md"
+(cd "$T/continuation-repo" && sh "$S/session.sh" "$d" pr.md '^# ' sh -c 'cat > /dev/null; echo partial > partial; git add partial; git commit -qm partial; echo "# Question" > "$1/pr.md"; echo "Which format?" > "$1/question.md"' sh "$d") > "$T/out"
+check "builder question is a completed session" '[ $? -eq 0 ] && [ "$(cat "$d/status")" = ok ]'
+next=$T/continuation/build-2 && mkdir "$next"
+{ cat "$d/stdin.md" "$d/question.md"; echo 'Mark answered: use JSON. The branch holds the earlier commits.'; } > "$next/stdin.md"
+(cd "$T/continuation-repo" && sh "$S/session.sh" "$next" pr.md '^# ' sh -c 'cat > "$1/received"; [ "$(git log -1 --format=%s)" = partial ] || exit 1; echo JSON > f; git commit -qam finish; echo "# Implemented" > "$1/pr.md"' sh "$next") > "$T/out"
+check "fresh continuation runs with the question and answer" '[ $? -eq 0 ] && [ "$(cat "$next/status")" = ok ] && has "$next/received" "Which format?" && has "$next/received" "Mark answered: use JSON" && has "$next/pr.md" "# Implemented" && has "$d/pr.md" "# Question"'
+check "continuation keeps the first builder's commits on the same clean branch" '[ "$(git -C "$T/continuation-repo" symbolic-ref --short HEAD)" = task ] && [ "$(git -C "$T/continuation-repo" rev-list --count main..HEAD)" -eq 2 ] && [ -z "$(git -C "$T/continuation-repo" status --porcelain)" ]'
+
 ### post-once.sh
 fresh post
 echo body > "$T/c.md"
 answer gh-pr-comment 1 https://example.invalid/c/1
+answer gh-pr-view-comments 1 ''
 sh "$S/post-once.sh" o/r 7 "$T/c.md" > "$T/out"
-check "post-once posts and records the URL" '[ $? -eq 0 ] && has "$T/c.md.posted" "/c/1" && [ "$(wc -l < "$STUB/gh.log")" -eq 1 ]'
-check "post-once passes the repo, PR and file" 'has "$STUB/gh.log" "pr comment 7 --repo o/r --body-file $T/c.md"'
+check "post-once posts and records the URL" '[ $? -eq 0 ] && has "$T/c.md.posted" "/c/1" && [ "$(wc -l < "$STUB/gh.log")" -eq 2 ]'
+check "post-once passes the repo, PR and marked body" 'has "$STUB/gh.log" "pr comment 7 --repo o/r --body-file" && has "$STUB/comment-body" "<!-- orchestrate:" && has "$STUB/comment-body" "^body"'
 sh "$S/post-once.sh" o/r 7 "$T/c.md" > "$T/out"
-check "post-once posts nothing the second time" '[ $? -eq 0 ] && [ "$(wc -l < "$STUB/gh.log")" -eq 1 ] && has "$T/out" already'
+check "post-once posts nothing the second time" '[ $? -eq 0 ] && [ "$(wc -l < "$STUB/gh.log")" -eq 2 ] && has "$T/out" already'
 fresh post-fail
 echo body > "$T/c2.md"
 answer gh-pr-comment 1 '' 1
+answer gh-pr-view-comments 1 ''
 sh "$S/post-once.sh" o/r 7 "$T/c2.md" > "$T/out" 2>&1
 check "post-once records nothing when gh fails" '[ $? -eq 1 ] && [ ! -e "$T/c2.md.posted" ]'
+sh "$S/post-once.sh" o/r 7 "$T/c2.md" > "$T/out"
+check "post-once finds a remotely successful post after a lost response" '[ $? -eq 0 ] && has "$T/c2.md.posted" "/c/1" && [ "$(cat "$STUB/gh-pr-comment.count")" -eq 1 ]'
+fresh post-record-fail
+echo body > "$T/c3.md" && mkdir "$T/c3.md.posted"
+answer gh-pr-view-comments 1 ''
+answer gh-pr-comment 1 https://example.invalid/c/1
+sh "$S/post-once.sh" o/r 7 "$T/c3.md" > "$T/out" 2>&1
+check "post-once fails when the local record cannot be written" '[ $? -eq 1 ] && has "$T/out" "couldn.t record"'
 
 ### rehearse.sh
 git init -q -b main "$T/rh"
@@ -126,161 +172,318 @@ check "rehearse changes no ref, checkout or file" \
 (cd "$T/rh" && sh "$S/rehearse.sh" main nope) > "$T/out" 2>&1
 check "rehearse refuses an unknown commit" '[ $? -eq 2 ]'
 
-### merge-when-green.sh
+### merge-when-green.sh: gh emits raw fields, never classified states.
 H=1111111111111111111111111111111111111111
 K=gh-pr-view-headRefOid,statusCheckRollup
+W=gh-run-list-status,conclusion
+ORCH_WAIT=3
+export ORCH_WAIT
+merge_fixture() {
+  answer "$K" 1 "$H
+CheckRun COMPLETED SUCCESS - tests"
+  answer "$W" 1 'completed success'
+  answer gh-pr-merge 1 ''
+  answer gh-pr-view-state,mergeCommit 1 'MERGED abc123'
+  answer gh-pr-comment 1 https://example.invalid/c/2
+}
+merge_now() { sh "$S/merge-when-green.sh" o/r 9 "$H" --merge prefix -- true; }
 fresh green
-answer $K 1 "$H
-PENDING tests"
-answer $K 2 "$H
-SUCCESS tests
-SKIPPED reuse"
-answer gh-pr-merge 1 ''
-answer gh-pr-view-mergeCommit 1 abc123
-answer gh-pr-comment 1 https://example.invalid/c/2
-sh "$S/merge-when-green.sh" o/r 9 $H --merge 'Merged by the orchestrator on P'"'"'s delegation of 2026-12-05.' > "$T/out"
-check "merge-when-green waits for checks, then merges pinned to the head" \
-  '[ $? -eq 0 ] && has "$STUB/gh.log" "pr merge 9 --repo o/r --merge --match-head-commit $H --body Merged by the orchestrator" && has "$T/out" "merged #9 at abc123"'
-check "merge-when-green comments with the prefix" 'has "$STUB/gh.log" "pr comment 9 --repo o/r --body Merged by the orchestrator on P.s delegation of 2026-12-05. Merged at abc123"'
+merge_fixture
+answer "$K" 1 "$H
+CheckRun IN_PROGRESS - - tests"
+answer "$K" 2 "$H
+CheckRun COMPLETED SUCCESS - tests
+CheckRun COMPLETED SKIPPED - reuse
+StatusContext - - SUCCESS legacy"
+answer "$W" 1 'in_progress -'
+answer "$W" 2 'completed success'
+sh "$S/merge-when-green.sh" o/r 9 "$H" --merge "Merged by the orchestrator on P's delegation of 2026-12-05." -- true > "$T/out"
+check "merge waits, classifies raw checks, then merges pinned to the head" \
+  '[ $? -eq 0 ] && [ "$(cat "$STUB/$K.count")" -eq 2 ] && has "$STUB/gh.log" "pr merge 9 --repo o/r --merge --match-head-commit $H --body Merged by the orchestrator" && has "$T/out" "merged #9 at abc123"'
+check "merge comments with the prefix" 'has "$STUB/gh.log" "pr comment 9 --repo o/r --body Merged by the orchestrator on P.s delegation of 2026-12-05. Merged at abc123"'
+fresh legacy-success
+merge_fixture
+answer "$K" 1 "$H
+StatusContext - - SUCCESS legacy"
+merge_now > "$T/out"
+check "a successful StatusContext counts without a CheckRun" '[ $? -eq 0 ] && has "$T/out" "merged #9"'
 fresh moved
-answer $K 1 "2222222222222222222222222222222222222222
-SUCCESS tests"
-sh "$S/merge-when-green.sh" o/r 9 $H --merge prefix > "$T/out"
-check "merge-when-green refuses a head that moved" '[ $? -eq 1 ] && ! has "$STUB/gh.log" "pr merge" && has "$T/out" "not the reviewed"'
-for state in FAILURE CANCELLED TIMED_OUT ACTION_REQUIRED ERROR UNKNOWN; do
-  fresh "red-$state"
-  answer $K 1 "$H
-SUCCESS lint
-$state tests"
-  sh "$S/merge-when-green.sh" o/r 9 $H --squash prefix > "$T/out"
-  check "merge-when-green refuses a check that ended $state" '[ $? -eq 1 ] && ! has "$STUB/gh.log" "pr merge" && has "$T/out" "$state tests"'
+merge_fixture
+answer "$K" 1 '2222222222222222222222222222222222222222'
+merge_now > "$T/out"
+check "merge refuses a moved head" '[ $? -eq 1 ] && ! has "$STUB/gh.log" "pr merge" && has "$T/out" "not the reviewed"'
+for record in 'IN_PROGRESS SUCCESS' 'QUEUED -' 'COMPLETED FAILURE' 'COMPLETED CANCELLED' 'COMPLETED TIMED_OUT' 'COMPLETED ACTION_REQUIRED' 'COMPLETED -' 'BOGUS SUCCESS'; do
+  fresh "check-$(echo "$record" | tr ' ' '-')"
+  merge_fixture
+  answer "$K" 1 "$H
+CheckRun COMPLETED SUCCESS - lint
+CheckRun $record - tests"
+  merge_now > "$T/out"
+  check "merge refuses raw CheckRun $record" '[ $? -eq 1 ] && ! has "$STUB/gh.log" "pr merge"'
 done
-fresh none
-answer $K 1 "$H"
-ORCH_WAIT=3 sh "$S/merge-when-green.sh" o/r 9 $H --merge prefix > "$T/out"
-check "merge-when-green refuses when no checks run" '[ $? -eq 1 ] && ! has "$STUB/gh.log" "pr merge" && [ "$(cat "$STUB/$K.count")" -eq 3 ]'
-fresh stuck
-answer $K 1 "$H
-PENDING tests"
-ORCH_WAIT=3 sh "$S/merge-when-green.sh" o/r 9 $H --merge prefix > "$T/out"
-check "merge-when-green gives up on checks that never finish" '[ $? -eq 1 ] && ! has "$STUB/gh.log" "pr merge" && has "$T/out" "still running"'
+for state in PENDING EXPECTED FAILURE ERROR UNKNOWN; do
+  fresh "context-$state"
+  merge_fixture
+  answer "$K" 1 "$H
+CheckRun COMPLETED SUCCESS - tests
+StatusContext - - $state legacy"
+  merge_now > "$T/out"
+  check "merge refuses raw StatusContext $state" '[ $? -eq 1 ] && ! has "$STUB/gh.log" "pr merge"'
+done
+for record in 'in_progress success' 'queued -' 'completed failure' 'completed cancelled' 'completed timed_out' 'completed -' 'bogus success'; do
+  fresh "run-$(echo "$record" | tr ' ' '-')"
+  merge_fixture
+  answer "$W" 1 "completed success
+$record"
+  merge_now > "$T/out"
+  check "merge refuses raw workflow $record" '[ $? -eq 1 ] && ! has "$STUB/gh.log" "pr merge"'
+done
+for state in none skipped neutral; do
+  fresh "no-success-$state"
+  merge_fixture
+  if [ "$state" = none ]; then answer "$K" 1 "$H"; else
+    answer "$K" 1 "$H
+CheckRun COMPLETED $(echo "$state" | tr 'a-z' 'A-Z') - tests"
+  fi
+  merge_now > "$T/out"
+  check "merge waits then refuses $state checks" '[ $? -eq 1 ] && ! has "$STUB/gh.log" "pr merge" && [ "$(cat "$STUB/$K.count")" -eq 3 ]'
+  fresh "no-run-success-$state"
+  merge_fixture
+  if [ "$state" = none ]; then answer "$W" 1 ''; else answer "$W" 1 "completed $state"; fi
+  merge_now > "$T/out"
+  check "merge waits then refuses $state workflows" '[ $? -eq 1 ] && ! has "$STUB/gh.log" "pr merge" && [ "$(cat "$STUB/$W.count")" -eq 3 ]'
+done
+fresh ready-run-starts-late
+merge_fixture
+answer "$K" 1 "$H
+CheckRun COMPLETED SKIPPED - draft"
+answer "$K" 2 "$H
+CheckRun COMPLETED SUCCESS - ready"
+answer "$W" 1 'completed skipped'
+answer "$W" 2 'completed success'
+merge_now > "$T/out"
+check "merge waits through draft-only skipped CI" '[ $? -eq 0 ] && [ "$(cat "$STUB/$K.count")" -eq 2 ]'
+for verdict in SUCCESS FAILURE; do
+  fresh "late-gate-$verdict"
+  merge_fixture
+  answer "$W" 1 'in_progress -'
+  answer "$K" 2 "$H
+CheckRun COMPLETED SUCCESS - tests
+CheckRun COMPLETED $verdict - quality"
+  answer "$W" 2 "completed $(echo "$verdict" | tr 'A-Z' 'a-z')"
+  merge_now > "$T/out"
+  rc=$?
+  if [ "$verdict" = SUCCESS ]; then
+    check "merge waits for a gate created after tests, then passes" '[ $rc -eq 0 ] && [ "$(cat "$STUB/$K.count")" -eq 2 ]'
+  else
+    check "merge waits for a gate created after tests, then refuses" '[ $rc -eq 1 ] && ! has "$STUB/gh.log" "pr merge" && has "$T/out" quality'
+  fi
+done
+for reply in 'OPEN -' 'MERGED -'; do
+  fresh "queued-$(echo "$reply" | tr ' ' '-')"
+  merge_fixture
+  answer gh-pr-view-state,mergeCommit 1 "$reply"
+  merge_now > "$T/out"
+  check "merge reports requested but unconfirmed for $reply" '[ $? -eq 1 ] && has "$T/out" "requested, not confirmed" && ! has "$STUB/gh.log" "pr comment" && ! has "$T/out" "^merged #"'
+done
 fresh refused
-answer $K 1 "$H
-SUCCESS tests"
+merge_fixture
 answer gh-pr-merge 1 '' 1
-sh "$S/merge-when-green.sh" o/r 9 $H --rebase prefix > "$T/out"
-check "merge-when-green reports a refused merge, with no body for --rebase" \
-  '[ $? -eq 1 ] && has "$STUB/gh.log" "pr merge 9 --repo o/r --rebase --match-head-commit $H\$" && ! has "$STUB/gh.log" "pr comment"'
-fresh unread
-answer $K 1 '' 1
-sh "$S/merge-when-green.sh" o/r 9 $H --merge prefix > "$T/out"
-check "merge-when-green stops when it can't read the PR" '[ $? -eq 1 ] && ! has "$STUB/gh.log" "pr merge"'
+sh "$S/merge-when-green.sh" o/r 9 "$H" --rebase prefix -- true > "$T/out"
+check "merge reports a refused merge, with no body for rebase" '[ $? -eq 1 ] && has "$STUB/gh.log" "--rebase --match-head-commit $H$" && ! has "$STUB/gh.log" "pr comment"'
+for unread in "$K" "$W"; do
+  fresh "unread-$unread"
+  merge_fixture
+  answer "$unread" 1 '' 1
+  merge_now > "$T/out"
+  check "merge stops when $unread cannot be read" '[ $? -eq 1 ] && ! has "$STUB/gh.log" "pr merge"'
+done
+
+### Merge preconditions, including a hold placed during the CI wait.
+fid_ready_fixture() {
+  answer fid-show-TASK-1 1 '{"result":{"issue":{"id":"TASK-1"},"handoff":{"id":"HOF-1","lane":"standard"}}}'
+  answer fid-status 1 '{"result":{"needs_you":[{"kind":"merge","subject":{"id":"TASK-1"}}]}}'
+  answer fid-sql 1 '[{"verdict":"MERGE"}]'
+}
+fresh precondition-current
+merge_fixture
+fid_ready_fixture
+sh "$S/merge-when-green.sh" o/r 9 "$H" --merge prefix -- sh "$S/fid-merge-ready.sh" TASK-1 HOF-1 > "$T/out"
+check "merge runs the fid precondition before merging" '[ $? -eq 0 ] && has "$STUB/fid.log" "show TASK-1 --json" && has "$STUB/fid.log" "status --json" && has "$STUB/fid.log" "handoff_id = .HOF-1." && has "$STUB/gh.log" "pr merge"'
+fresh hold-during-wait
+merge_fixture
+fid_ready_fixture
+answer "$W" 1 'in_progress -'
+answer "$W" 2 'completed success'
+echo '{"result":{"needs_you":[{"kind":"held","subject":{"id":"TASK-1"}}]}}' > "$STUB/hold-during-wait"
+sh "$S/merge-when-green.sh" o/r 9 "$H" --merge prefix -- sh "$S/fid-merge-ready.sh" TASK-1 HOF-1 > "$T/out" 2>&1
+check "a hold placed during the wait refuses the merge" '[ $? -eq 1 ] && [ "$(cat "$STUB/$W.count")" -eq 2 ] && ! has "$STUB/gh.log" "pr merge" && has "$T/out" "merge hold"'
+for problem in handoff unlisted judge; do
+  fresh "precondition-$problem"
+  merge_fixture
+  fid_ready_fixture
+  case $problem in
+    handoff) answer fid-show-TASK-1 1 '{"result":{"issue":{"id":"TASK-1"},"handoff":{"id":"HOF-new","lane":"standard"}}}' ;;
+    unlisted) answer fid-status 1 '{"result":{"needs_you":[{"kind":"merge","subject":{"id":"TASK-other"}}]}}' ;;
+    judge) answer fid-sql 1 '[{"verdict":"HOLD"}]' ;;
+  esac
+  sh "$S/merge-when-green.sh" o/r 9 "$H" --merge prefix -- sh "$S/fid-merge-ready.sh" TASK-1 HOF-1 > "$T/out" 2>&1
+  check "merge precondition refuses $problem" '[ $? -eq 1 ] && ! has "$STUB/gh.log" "pr merge"'
+done
 
 ### after-merge.sh
 P=gh-pr-view-state,mergeCommit,mergedAt,baseRefName
 R=gh-run-list-status,conclusion,name
 project am
 fresh closed
-answer $P 1 'CLOSED - - main'
+answer "$P" 1 'CLOSED - - main'
 (cd "$T/am" && sh "$S/after-merge.sh" o/r 5) > "$T/out"
 check "after-merge stops on a PR closed unmerged" '[ $? -eq 1 ] && has "$T/out" "closed without merging"'
-
-fresh merged
 M=$(upstream am docs.md text)
-answer $P 1 'OPEN - - main'
-answer $P 2 "MERGED $M 2026-12-14T10:00:05Z main"
-answer $R 1 ''
-answer $R 2 'pending ci'
-answer $R 3 'success ci
-skipped docs'
-answer fid-sql 1 '[{"decided_at":"2026-12-14T10:00:01Z"}]'
-(cd "$T/am" && sh "$S/after-merge.sh" --fid TASK-1 o/r 5) > "$T/out"
-check "after-merge waits for the merge and CI, then fast-forwards" \
-  '[ $? -eq 0 ] && [ "$(git -C "$T/am" rev-parse HEAD)" = "$M" ] && has "$T/out" "CI passed" && has "$STUB/gh.log" "run list --repo o/r --commit $M"'
-check "after-merge --fid confirms the approval came first" 'has "$T/out" "came before the merge" && has "$STUB/fid.log" "subject_id = .TASK-1."'
-
+fresh merged
+answer "$P" 1 'OPEN - - main'
+answer "$P" 2 "MERGED $M 2026-12-14T10:00:05Z main"
+answer "$R" 1 ''
+answer "$R" 2 'in_progress - ci'
+answer "$R" 3 'completed success ci
+completed skipped docs'
+answer fid-show-TASK-current 1 '{"result":{"issue":{"id":"TASK-current","parent_id":"E-current"},"approval":{"state":"current","at":"2026-12-14T10:00:01Z"}}}'
+(cd "$T/am" && sh "$S/after-merge.sh" --fid TASK-current o/r 5) > "$T/out"
+check "after-merge waits for merge and every CI run, then fast-forwards" '[ $? -eq 0 ] && [ "$(git -C "$T/am" rev-parse HEAD)" = "$M" ] && has "$T/out" "CI passed" && has "$STUB/gh.log" "--commit $M"'
+check "after-merge reads the current task approval" 'has "$T/out" "came before the merge" && has "$STUB/fid.log" "show TASK-current --json" && ! has "$STUB/fid.log" sql'
+for currency in stale missing current; do
+  fresh "approval-$currency"
+  answer "$P" 1 "MERGED $M 2026-12-14T10:00:05Z main"
+  answer "$R" 1 'completed success ci'
+  answer "fid-show-TASK-$currency" 1 "{\"result\":{\"issue\":{\"id\":\"TASK-$currency\",\"parent_id\":\"E-$currency\"},\"approval\":{\"state\":\"$currency\",\"at\":\"2026-12-14T10:00:01Z\"}}}"
+  (cd "$T/am" && sh "$S/after-merge.sh" --fid "TASK-$currency" o/r 5) > "$T/out"
+  rc=$?
+  if [ "$currency" = current ]; then
+    check "current approval on its own epic counts" '[ $rc -eq 0 ] && has "$T/out" "came before"'
+  else
+    check "$currency approval on its own epic does not count" '[ $rc -eq 0 ] && has "$T/out" "NO CURRENT APPROVAL" && ! has "$T/out" "came before"'
+  fi
+done
 fresh late
-M=$(upstream am docs.md more)
-answer $P 1 "MERGED $M 2026-12-14T11:00:00Z main"
-answer $R 1 'success ci'
-answer fid-sql 1 '[{"decided_at":"2026-12-14T11:00:07Z"}]'
-(cd "$T/am" && sh "$S/after-merge.sh" --fid TASK-1 o/r 6) > "$T/out"
-check "after-merge --fid flags an approval after the merge" '[ $? -eq 0 ] && has "$T/out" "APPROVAL AFTER MERGE"'
-fresh missing
-M=$(upstream am docs.md again)
-answer $P 1 "MERGED $M 2026-12-14T11:30:00Z main"
-answer $R 1 'success ci'
-answer fid-sql 1 '[]'
-(cd "$T/am" && sh "$S/after-merge.sh" --fid TASK-1 o/r 6) > "$T/out"
-check "after-merge --fid flags a missing approval" 'has "$T/out" "NO APPROVAL"'
-
-fresh red
-M=$(upstream am docs.md red)
-answer $P 1 "MERGED $M 2026-12-14T12:00:00Z main"
-answer $R 1 'success lint
-failure tests'
+answer "$P" 1 "MERGED $M 2026-12-14T10:00:05Z main"
+answer "$R" 1 'completed success ci'
+answer fid-show-TASK-late 1 '{"result":{"issue":{"id":"TASK-late"},"approval":{"state":"current","at":"2026-12-14T10:00:07Z"}}}'
+(cd "$T/am" && sh "$S/after-merge.sh" --fid TASK-late o/r 5) > "$T/out"
+check "after-merge flags a current approval recorded after the merge" '[ $? -eq 0 ] && has "$T/out" "APPROVAL AFTER MERGE"'
+M=$(upstream am docs.md next)
 was=$(git -C "$T/am" rev-parse HEAD)
+for record in '' 'completed skipped ci' 'completed neutral ci' 'in_progress success ci' 'completed failure ci' 'completed cancelled ci' 'completed timed_out ci' 'completed - ci'; do
+  fresh "after-ci-$(echo "$record" | tr ' ' '-')"
+  answer "$P" 1 "MERGED $M 2026-12-14T12:00:00Z main"
+  answer "$R" 1 "$record"
+  (cd "$T/am" && sh "$S/after-merge.sh" --loop .orchestration/wt E-1 o/r 7) > "$T/out"
+  check "after-merge refuses raw CI [$record] before ff or restart" '[ $? -eq 1 ] && [ "$(git -C "$T/am" rev-parse HEAD)" = "$was" ] && [ ! -d "$T/am/.orchestration/wt" ]'
+done
+fresh skipped-then-success
+answer "$P" 1 "MERGED $M 2026-12-14T12:00:00Z main"
+answer "$R" 1 'completed skipped ci'
+answer "$R" 2 'completed success ci'
 (cd "$T/am" && sh "$S/after-merge.sh" o/r 7) > "$T/out"
-check "after-merge stops on failed CI, before the fast-forward" \
-  '[ $? -eq 1 ] && has "$T/out" "failure tests" && [ "$(git -C "$T/am" rev-parse HEAD)" = "$was" ]'
-
-fresh noci
-answer $P 1 "MERGED $M 2026-12-14T12:00:00Z main"
-answer $R 1 ''
-(cd "$T/am" && ORCH_WAIT=3 sh "$S/after-merge.sh" o/r 7) > "$T/out"
-check "after-merge stops when no CI runs" '[ $? -eq 1 ] && has "$T/out" "no CI runs"'
-
-fresh dirty
-answer $P 1 "MERGED $M 2026-12-14T12:00:00Z main"
-answer $R 1 'success ci'
-echo local > "$T/am/untracked"
-(cd "$T/am" && sh "$S/after-merge.sh" o/r 7) > "$T/out"
-check "after-merge leaves a checkout with changes alone" \
-  '[ $? -eq 0 ] && [ "$(git -C "$T/am" rev-parse HEAD)" = "$was" ] && has "$T/out" "not fast-forwarded"'
-rm "$T/am/untracked"
-
+check "after-merge waits through skipped-only runs" '[ $? -eq 0 ] && [ "$(cat "$STUB/$R.count")" -eq 2 ] && [ "$(git -C "$T/am" rev-parse HEAD)" = "$M" ]'
+M=$(upstream am docs.md checkout-guards)
+was=$(git -C "$T/am" rev-parse HEAD)
+for problem in dirty branch diverged moved; do
+  fresh "checkout-$problem"
+  answer "$P" 1 "MERGED $M 2026-12-14T12:00:00Z main"
+  answer "$R" 1 'completed success ci'
+  case $problem in
+    dirty) echo local > "$T/am/untracked" ;;
+    branch) git -C "$T/am" checkout -qb other ;;
+    diverged) echo local > "$T/am/local"; git -C "$T/am" add local; git -C "$T/am" commit -qm local ;;
+    moved) newer=$(upstream am docs.md moved-on) ;;
+  esac
+  before=$(git -C "$T/am" rev-parse HEAD)
+  (cd "$T/am" && sh "$S/after-merge.sh" --loop .orchestration/wt E-1 o/r 7) > "$T/out" 2>&1
+  check "after-merge stops without restart when checkout is $problem" '[ $? -eq 1 ] && [ "$(git -C "$T/am" rev-parse HEAD)" = "$before" ] && [ ! -d "$T/am/.orchestration/wt" ]'
+  case $problem in
+    dirty) rm "$T/am/untracked" ;;
+    branch) git -C "$T/am" checkout -q main ;;
+    diverged) git -C "$T/am" checkout -q --detach "$was"; git -C "$T/am" branch -f main "$was"; git -C "$T/am" checkout -q main ;;
+  esac
+done
 fresh loopchange
 M=$(upstream am loops/loop.py 'print("new loop")')
-answer $P 1 "MERGED $M 2026-12-14T13:00:00Z main"
-answer $R 1 'success ci'
-(cd "$T/am" && sh "$S/after-merge.sh" --loop wt EPIC-1 o/r 8) > "$T/out"
-check "after-merge stops before the fast-forward when loops/ changed" \
-  '[ $? -eq 1 ] && has "$T/out" "changed loops/" && [ "$(git -C "$T/am" rev-parse HEAD)" = "$was" ] && [ ! -d "$T/am/wt" ]'
+answer "$P" 1 "MERGED $M 2026-12-14T13:00:00Z main"
+answer "$R" 1 'completed success ci'
+(cd "$T/am" && sh "$S/after-merge.sh" --loop .orchestration/wt E-1 o/r 8) > "$T/out"
+check "after-merge stops before ff when loops changed" '[ $? -eq 1 ] && has "$T/out" "changed loops/" && [ "$(git -C "$T/am" rev-parse HEAD)" = "$was" ] && [ ! -d "$T/am/.orchestration/wt" ]'
 git -C "$T/am" merge -q --ff-only origin/main
-
 fresh restart
 M=$(upstream am docs.md restart)
-answer $P 1 "MERGED $M 2026-12-14T14:00:00Z main"
-answer $R 1 'success ci'
-(cd "$T/am" && LOOP_GH_REPO=o/r sh "$S/after-merge.sh" --loop wt EPIC-1 o/r 9) > "$T/out"
-check "after-merge --loop restarts the loop after the fast-forward" \
-  '[ $? -eq 0 ] && [ "$(git -C "$T/am" rev-parse HEAD)" = "$M" ] && has "$T/out" "new loop" && [ -d "$T/am/wt" ]'
+answer "$P" 1 "MERGED $M 2026-12-14T14:00:00Z main"
+answer "$R" 1 'completed success ci'
+(cd "$T/am" && LOOP_GH_REPO=o/r sh "$S/after-merge.sh" --loop .orchestration/wt E-1 o/r 9) > "$T/out"
+check "after-merge restarts only after ff to the checked commit" '[ $? -eq 0 ] && [ "$(git -C "$T/am" rev-parse HEAD)" = "$M" ] && has "$T/out" "new loop" && [ -d "$T/am/.orchestration/wt" ]'
+
+# Move origin on fid-loop.sh's second fetch, after after-merge's verified ff.
+fresh second-fetch
+M=$(upstream am docs.md second-fetch)
+answer "$P" 1 "MERGED $M 2026-12-14T15:00:00Z main"
+answer "$R" 1 'completed success ci'
+echo later > "$T/am-up/later"
+git -C "$T/am-up" add later && git -C "$T/am-up" commit -qm later
+REAL_GIT=$(command -v git)
+ADVANCE=$T/am-up
+export REAL_GIT ADVANCE
+cat > "$T/bin/git" <<'EOF'
+#!/bin/sh
+case " $* " in
+  *' fetch '*)
+    n=$(($(cat "$STUB/fetch.count" 2>/dev/null || echo 0) + 1))
+    echo "$n" > "$STUB/fetch.count"
+    [ "$n" -ne 2 ] || "$REAL_GIT" -C "$ADVANCE" push -q origin main || exit 1 ;;
+esac
+exec "$REAL_GIT" "$@"
+EOF
+chmod +x "$T/bin/git"
+(cd "$T/am" && LOOP_GH_REPO=o/r sh "$S/after-merge.sh" --loop .orchestration/wt E-1 o/r 9) > "$T/out"
+check "a branch moving during fid-loop's fetch prevents restart" '[ $? -eq 1 ] && has "$T/out" "moved on" && ! has "$T/out" "new loop" && [ "$(git -C "$T/am" rev-parse HEAD)" = "$M" ]'
+rm "$T/bin/git"
 
 ### fid-loop.sh
 project fl
-cat > "$T/fl/loops/loop.py" << 'EOF'
+cat > "$T/fl/loops/loop.py" <<'EOF'
 import os
 print("cwd", os.getcwd())
 print("epic", os.environ["LOOP_EPIC"], "repo", os.environ["LOOP_GH_REPO"], "backlog", os.environ.get("LOOP_BACKLOG_EPIC"))
 raise SystemExit(3)
 EOF
 git -C "$T/fl" commit -qam loop && git -C "$T/fl" push -q origin main
-fresh waits
-answer fid-sql 1 '[]'
-answer fid-sql 3 '[{"decided_at":"2026-12-14T09:00:00Z"}]'
-answer gh-repo-view-nameWithOwner 1 owner/proj
-(cd "$T/fl" && LOOP_BACKLOG_EPIC=B-1 sh "$S/fid-loop.sh" --when-approved .orchestration/wt/loop E-1) > "$T/out"
-rc=$?
-check "fid-loop waits for the epic's approval" '[ "$(cat "$STUB/fid-sql.count")" -eq 3 ] && has "$STUB/fid.log" "approve-epic" && has "$T/out" "approved at 2026-12-14T09:00:00Z"'
-check "fid-loop runs the loop in its worktree with its settings" \
-  '[ $rc -eq 3 ] && has "$T/out" "cwd $T/fl/.orchestration/wt/loop" && has "$T/out" "epic E-1 repo owner/proj backlog B-1"'
-check "fid-loop logs under .orchestration/out" 'ls "$T/fl/.orchestration/out/" | grep -q "^loop-E-1-"'
-fresh never
-answer fid-sql 1 '[]'
-(cd "$T/fl" && ORCH_WAIT=2 sh "$S/fid-loop.sh" --when-approved wt2 E-2) > "$T/out"
-check "fid-loop gives up when approval never comes" '[ $? -eq 1 ] && [ ! -d "$T/fl/wt2" ]'
-(cd "$T/fl" && sh "$S/fid-loop.sh" wt3 "E-1;drop") > "$T/out" 2>&1
-check "fid-loop refuses an epic ID that isn't one" '[ $? -eq 2 ]'
+for currency in stale missing current; do
+  fresh "epic-$currency"
+  answer "fid-show-E-$currency" 1 "{\"result\":{\"issue\":{\"id\":\"E-$currency\"},\"epic_approval\":{\"state\":\"$currency\",\"at\":\"2026-12-14T09:00:00Z\"}}}"
+  answer gh-repo-view-nameWithOwner 1 owner/proj
+  (cd "$T/fl" && LOOP_BACKLOG_EPIC=B-1 sh "$S/fid-loop.sh" --when-approved ".orchestration/wt/$currency" "E-$currency") > "$T/out"
+  rc=$?
+  if [ "$currency" = current ]; then
+    check "fid-loop starts for the current approval on the requested epic" '[ $rc -eq 3 ] && has "$T/out" "approved at 2026-12-14T09:00:00Z" && has "$T/out" "epic E-current repo owner/proj backlog B-1" && has "$T/out" "cwd $T/fl/.orchestration/wt/current"'
+    check "fid-loop keeps its output" 'ls "$T/fl/.orchestration/out/" | grep -q "^loop-E-current-"'
+  else
+    check "fid-loop waits then stops for $currency approval on its distinct epic" '[ $rc -eq 1 ] && [ "$(cat "$STUB/fid-show-E-$currency.count")" -eq 3 ] && [ ! -d "$T/fl/.orchestration/wt/$currency" ]'
+  fi
+done
+fresh approval-becomes-current
+answer fid-show-E-wait 1 '{"result":{"issue":{"id":"E-wait"},"epic_approval":{"state":"stale","at":"2026-12-14T08:00:00Z"}}}'
+answer fid-show-E-wait 2 '{"result":{"issue":{"id":"E-wait"},"epic_approval":{"state":"current","at":"2026-12-14T09:00:00Z"}}}'
+(cd "$T/fl" && LOOP_GH_REPO=o/r sh "$S/fid-loop.sh" --when-approved .orchestration/wt/wait E-wait) > "$T/out"
+check "fid-loop waits for a new current approval" '[ $? -eq 3 ] && [ "$(cat "$STUB/fid-show-E-wait.count")" -eq 2 ]'
+mkdir -p "$T/fl/plain" "$T/fl/.orchestration/wt/current/child"
+project foreign
+for path in . plain .orchestration/wt/current/child "$T/foreign"; do
+  fresh "invalid-wt-$(echo "$path" | tr '/' '-')"
+  (cd "$T/fl" && LOOP_GH_REPO=o/r sh "$S/fid-loop.sh" "$path" E-current) > "$T/out" 2>&1
+  check "fid-loop refuses non-build-worktree $path" '[ $? -eq 1 ] && ! has "$T/out" "loop exit" && [ "$(git -C "$T/fl" symbolic-ref --short HEAD)" = main ]'
+done
+fresh reuse-wt
+(cd "$T/fl" && LOOP_GH_REPO=o/r sh "$S/fid-loop.sh" .orchestration/wt/current E-current) > "$T/out"
+check "fid-loop reuses a registered worktree of the same repo" '[ $? -eq 3 ] && has "$T/out" "epic E-current"'
+(cd "$T/fl" && sh "$S/fid-loop.sh" wt3 'E-1;drop') > "$T/out" 2>&1
+check "fid-loop refuses an invalid epic ID" '[ $? -eq 2 ]'
 
 ### fid-judge.sh
 fresh judge-merge
@@ -320,6 +523,66 @@ check "fid-copy leaves the live ledger alone" '[ "$(cat "$L/fid.sqlite")" = db ]
 mkdir "$T/other" && echo x > "$T/other/x"
 (cd "$T/fc" && sh "$S/fid-copy.sh" "$T/other") > "$T/out"
 check "fid-copy refuses a directory that holds something else" '[ $? -eq 1 ]'
+mkdir "$T/interrupted" "$T/interrupted/repo"
+(cd "$T/fc" && sh "$S/fid-copy.sh" "$T/interrupted" sh -c 'echo RAN > "$1"' sh "$T/ran-copy") > "$T/out" 2>&1
+check "fid-copy refuses an interrupted first copy" '[ $? -eq 1 ] && [ ! -e "$T/ran-copy" ]'
+mkdir "$T/empty-copy"
+(cd "$T/fc" && sh "$S/fid-copy.sh" "$T/empty-copy") > "$T/out" 2>&1
+check "fid-copy refuses even an existing empty directory" '[ $? -eq 1 ]'
+mkdir "$T/linked-repo"
+ln -s "$T/fc" "$T/linked-repo/repo"
+(cd "$T/fc" && sh "$S/fid-copy.sh" "$T/linked-repo" sh -c 'echo canary > .git/fid/canary') > "$T/out" 2>&1
+check "fid-copy refuses an existing repo link without touching the source ledger" '[ $? -eq 1 ] && [ ! -e "$L/canary" ]'
+ln -s "$T/fc" "$T/linked-parent"
+ln -s "$T/absent" "$T/broken-copy"
+for path in "$T/linked-parent/new-copy" "$T/broken-copy"; do
+  (cd "$T/fc" && sh "$S/fid-copy.sh" "$path" sh -c 'echo canary > .git/fid/canary') > "$T/out" 2>&1
+  check "fid-copy refuses a link in $path" '[ $? -eq 1 ] && [ ! -e "$T/fc/new-copy" ] && [ ! -e "$L/canary" ]'
+done
+fresh isolation-command
+(cd "$T/fc" && sh "$S/fid-copy.sh" "$T/isolated-command" sh -c '
+  [ "$XDG_CONFIG_HOME" = "$1/config" ] && [ -z "$(ls -A "$XDG_CONFIG_HOME")" ] || exit 1
+  [ "$(git remote get-url --push origin)" = /pushes-are-disabled-in-a-ledger-copy ] || exit 1
+  echo canary > .git/fid/canary
+' sh "$T/isolated-command") > "$T/out" 2>&1
+check "fid-copy command sees a separate ledger, disabled push and empty config" '[ $? -eq 0 ] && [ -e "$T/isolated-command/repo/.git/fid/canary" ] && [ ! -e "$L/canary" ]'
+REAL_GIT=$(command -v git)
+export REAL_GIT
+cat > "$T/bin/git" <<'EOF'
+#!/bin/sh
+case " $* " in *' remote set-url --push '*) exit 0 ;; esac
+exec "$REAL_GIT" "$@"
+EOF
+chmod +x "$T/bin/git"
+(cd "$T/fc" && sh "$S/fid-copy.sh" "$T/isolation-failed" sh -c 'echo canary > .git/fid/canary') > "$T/out" 2>&1
+check "fid-copy checks isolation before running a command" '[ $? -eq 1 ] && has "$T/out" "isolation failed" && [ ! -e "$T/isolation-failed/repo/.git/fid/canary" ]'
+rm "$T/bin/git"
+
+### Caller isolation: run the entire suite under poisoned git settings.
+if [ "${1:-}" != --no-caller-probe ]; then
+  project caller
+  python3 -I - "$here/tests/orchestrate_scripts_test.sh" "$T/caller" <<'PY' > "$T/isolation-out" 2>&1
+import os, pathlib, subprocess, sys
+script, repository = sys.argv[1:]
+root = pathlib.Path(repository)
+poison = root.parent / "poison.gitconfig"
+poison.write_text('[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = /nonexistent/signing\n')
+environment = dict(os.environ, GIT_DIR=str(root / ".git"), GIT_WORK_TREE=str(root),
+                   GIT_COMMON_DIR=str(root / ".git"), GIT_INDEX_FILE=str(root / ".git/index"),
+                   GIT_OBJECT_DIRECTORY=str(root / ".git/objects"), GIT_CALLER_SENTINEL="inherited",
+                   GIT_CONFIG_GLOBAL=str(poison), GIT_CONFIG_SYSTEM=str(poison), GIT_CONFIG_NOSYSTEM="0",
+                   GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="commit.gpgsign", GIT_CONFIG_VALUE_0="true")
+def snapshot():
+    return {str(p.relative_to(root)): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+before = snapshot()
+result = subprocess.run(["sh", script, "--no-caller-probe"], cwd=root, env=environment,
+                        capture_output=True, text=True)
+assert snapshot() == before, "suite changed the caller's repository"
+assert result.returncode == 0, result.stdout + result.stderr
+print("caller repository unchanged; nested suite passed")
+PY
+  check "suite drops all caller git settings and changes no caller file or object" '[ $? -eq 0 ] && has "$T/isolation-out" "caller repository unchanged"'
+fi
 
 ### Usage lines
 for f in "$S"/*.sh; do
