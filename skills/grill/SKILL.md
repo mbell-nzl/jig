@@ -29,17 +29,15 @@ actually wants. Use concrete scenarios to expose unclear terms or boundaries.
 
 ## Ask one decision per message
 
-Write these inline in the conversation, outside question tools:
+Before writing a decision message, read
+[catch-up's design-call format](../catch-up/design-call.md). Use it with
+these interview details:
 
-1. Label `Decision N of M — <title>`, separate from preceding information.
-2. Explain how the thing works first, in plain words.
-3. Give the options, each with what it gets and costs. Include full examples
-   wherever output matters.
-4. Give your pick and why, with a rough confidence and what is uncertain.
-   Say whether it is the ideal or just how things work today.
-5. Under the decision, list minor items as **Settled unless you veto**.
+1. Start the message with the label `Decision N of M — <title>`.
+2. Give your pick a rough confidence and say what is uncertain.
+3. Before the question, list minor items as **Settled unless you veto**.
    Keep this short; a choice that changes the design needs its own decision.
-6. End with the single decision question on its own line. Wait for an answer.
+4. Wait for an answer.
 
 A request for detail is not an answer. Explain, then ask that same decision
 again. Keep it open until the person chooses.

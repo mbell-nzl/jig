@@ -26,9 +26,8 @@ every time.
 | [Profile `skill`](skills/review-skill/SKILL.md) | Review a jig skill against its brief and kit conventions. |
 | [Default loop](loops/README.md) | Drive fid's build, review and judge work; the project owns its installed copy. |
 
-The v0.1.0 pack includes `orchestrate` and `retro`; they are being written
-alongside the installer and land before the release. Each skill and the
-reviewer have a `SOURCES.md` recording sources, licences and changes.
+Each skill and the reviewer have a `SOURCES.md` recording sources, licences
+and changes.
 
 ## Install
 
@@ -104,9 +103,10 @@ Run `sh loops/selftest.sh` for the loop's own tests.
 
 ## Reviewer
 
-One fresh session, on the model that didn't write the change, reviews one
-pull request. It runs every profile it's given in that session and returns a
-verdict with ranked findings. Each profile is a skill, `review-<profile>`.
+One fresh session, on a different model from the author's, where one is
+available, reviews one pull request. It runs every profile it's given in that
+session and returns a verdict with ranked findings. Each profile is a skill,
+`review-<profile>`.
 
 | File | What it is |
 |---|---|
@@ -117,40 +117,40 @@ verdict with ranked findings. Each profile is a skill, `review-<profile>`.
 
 ### Running a review
 
-Run from the project checkout with the PR's branch checked out and
-everything committed. Read the installed reviewer for the harness being
-used. The PR title and description go in on stdin, because a sandboxed
-reviewer may not reach GitHub.
+This prompt reviews jig's own PRs from a jig checkout. For a project with
+jig installed, use the [installed-project prompt](skills/orchestrate/sessions.md#reviewer)
+in `orchestrate`'s `sessions.md`.
+
+Run from the jig checkout with the PR's branch checked out and everything
+committed. The PR title and description go in on stdin, because a sandboxed
+reviewer may not reach GitHub. Use the `skill` profile for skill PRs and
+`code, test-adequacy` for code PRs.
+Run the reviewers assigned in [AGENTS.md, step 5](AGENTS.md#how-work-runs-here).
 
 The prompt, filled in for the PR:
 
 ```text
-You are the jig reviewer. Read .codex/agents/reviewer.toml (Codex) or .claude/agents/reviewer.md (Claude Code) and follow its instructions.
+You are the jig reviewer. Read agents/reviewer/AGENT.md in this jig checkout and follow its instructions. Its profiles are in skills/review-<profile>/SKILL.md.
 Review PR #<n> in this repository: branch <branch>, base main.
-Task <id>: "<task>". Done when: "<done when>". Lane: <lane>. Written by <Claude or Codex>.
+Task <id>: "<task>". Done when: "<done when>". Lane: none (skip the lane step). Written by <Claude or Codex>.
 You are running on <model>, effort <effort>.
-Profiles: code, test-adequacy. Round <n>.
+Profiles: <profiles from the guidance above>. Round <n>.
 The PR title and description are on stdin.
 ```
 
 For a later round, add the previous review and the author's response to each
 finding to the prompt.
 
-When reviewing jig itself, change the prompt's first line to read
-`agents/reviewer/AGENT.md` in the jig checkout. Its profiles live in
-`skills/`; installed reviewers read `.agents/skills/` instead. Use the
-`skill` profile for skill PRs and `code, test-adequacy` for code PRs.
-
-Codex reviewing Claude's work:
+Codex reviewer (`<model>` is `gpt-6.3-astra` or `gpt-6.1-sol`):
 
 ```sh
 gh pr view <n> --json title,body --jq '"# \(.title)\n\n\(.body)"' |
   codex exec -s workspace-write --ephemeral \
-    -m gpt-6.1-sol -c model_reasoning_effort=xhigh \
+    -m <model> -c model_reasoning_effort=xhigh \
     -o "$out/review.md" "$prompt"
 ```
 
-Claude reviewing Codex's work:
+Claude reviewer:
 
 ```sh
 gh pr view <n> --json title,body --jq '"# \(.title)\n\n\(.body)"' |
