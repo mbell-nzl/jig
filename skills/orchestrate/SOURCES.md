@@ -39,6 +39,12 @@ that change project behaviour get a higher lane at filing, via plan-work;
 only lane reductions remain reserved to the person. This follows Mark's
 decision instead of arranging extra reviews by hand.
 
+Fix round 1, from Astra's reconciled review supplied on 2026-12-18:
+the orchestration-doc template and delegation guard now agree that a
+filing-time lane raise follows the project's rules without a person's
+delegation. Lane reductions, risk changes, approvals, waivers and check
+changes remain with the person.
+
 | Part | From | Taken and changed |
 |---|---|---|
 | The job and the rules | 2 (decision 6, revision 1), 3 (the brief) | The orchestrator plans, briefs, routes work and reports, and never writes product code; one fresh builder per task; review on another model when there is one; the person approves epics and high-risk merges; merges and answers only under a stated delegation; approvals, waivers, lane and check changes never delegated; subagents only when asked; reports through catch-up. |

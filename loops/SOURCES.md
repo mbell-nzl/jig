@@ -8,6 +8,7 @@
 | fid: `docs/specs/LOOP_CONTRACT.md` and D2 in `docs/reset/2026-10-31-reset-decisions.md` | `226f8f495b818038d9528c1e3423fde2f4fb74e0` | MIT, Mark Bell | fid owns the contract; jig ships one default loop. Copied the exact fenced JSON declaration into `contract.json`. |
 | jig: `AGENTS.md`, `docs/plan/v0.1.0.md`, `docs/briefs/loop.md`, `skills/build/`, `agents/reviewer/AGENT.md` and `docs/briefs/install.md` | `7f7ba3e310dd8c89e35869776b1321dda56bee4b` | MIT, Mark Bell; build's sources retain their own notices | Scope, shared builder habits, installed paths and the reviewer/profile interface. The merged build PR's prompt-line map guided the cuts; no external testing prose was copied into the loop. |
 | jig: `docs/briefs/kauri-fixes.md`, recording kauri's Phase 0R report and Mark's decisions of 2026-12-18 | `eed61de1c8c48f850e3dd8df839f936535a8f621` | MIT; jig's root `LICENSE` | v0.1.1: report wording must never block the loop. File recognised tasks and keep everything else visible. |
+| fid CLI: `issue create --help`, `issue ac add --help` and isolated input refusals; `internal/validation/text.go` and `internal/issues/ac.go` | CLI revision `7173ff27d582` (unmodified); source `052c12e54cf73ef8f7842572d60045a4eb752677` | MIT; fid's root `LICENSE` | Fix round 1: observed 512-byte titles, 4096-byte criteria and ASCII-control refusals in disposable repositories, including UTF-8 boundaries. The clean source files confirm the character domain. Wrote a Python preflight; copied no Go implementation. |
 
 fid's source checkout is `/home/mark/projects/fid`. The source paths above
 were clean when read on 2026-12-14. Its loop's last changing commit was
@@ -34,6 +35,16 @@ also includes the later kit decisions.
 | `SOURCES.md` | Add provenance, this difference list and the MIT notice so copies retain their source and licence. |
 | `loop.py`, `selftest_leftovers.py`, `README.md` (v0.1.1) | From kauri's report and Mark's 2026-12-18 decisions: handle every real Left over section in place, file and deduplicate bullets, keep other text in order after task references, and log retained text once. Keep taskless sections unchanged; drop bare None markers only in sections with tasks. Preserve retry keys and configuration refusals. Replace format-refusal tests with pass-through and mixed-report regressions, including unchanged retry calls. This is the reference for fid's later copy. |
 | `prompts/builder.md` (v0.1.1) | From the same report and decisions: make Left over the last report section, with nothing following it, while retaining the filing instructions. |
+
+Fix round 1, from Astra's reconciled review supplied on 2026-12-18:
+restore v0.1.0's initial indentation normalisation; retain fenced None lines
+and distinguish inline spans from fences; validate titles and criteria
+before task creation and keep rejected items with their original bytes.
+The regressions freeze main's six create/criterion/link requests and seed
+each interrupted journal prefix before resuming with the new filer.
+Tab, NUL, DEL, UTF-8 byte boundaries, mixed retained/filed items and
+operational write failures have separate coverage. `selftest.py` is
+unchanged; its intermittent caller-snapshot race predates this work.
 
 `prompts/judge.md` and `selftest.sh` are byte-for-byte copies, including
 their file modes. No Go test files are copied: fid's policy tests and

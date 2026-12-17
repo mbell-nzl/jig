@@ -147,6 +147,8 @@ The orchestration doc gives each delegation a date, a scope and a prefix.
   goes to the person.
 - Approvals, waivers, lane reductions, risk changes and check changes are never
   delegated: hand the person each command, as catch-up says.
+  Raising a task's lane when filing it follows the project's rules and needs
+  no delegation.
 - To widen a delegation, propose it with the evidence that would show
   quality slipping and how to narrow it again.
 

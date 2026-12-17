@@ -81,6 +81,11 @@ def print_pending(cwd):
         if warning["kind"] == "review-post-pending":
             print(f"review-post-pending: {warning['summary']}; {warning['next_action']}", flush=True)
     return status
+def leftover_fits_fid(text):
+    # fid CLI refusals: titles allow 512 UTF-8 bytes, criteria 4096;
+    # both reject embedded ASCII controls. Check both before any write.
+    return all(value.strip() and len(value.encode()) <= limit and not re.search(r"[\x00-\x1f\x7f]", value)
+               for value, limit in ((text.splitlines()[0], 512), (" ".join(text.splitlines()), 4096)))
 def leftover_section(report):
     # Only top-level list items in a real level-two section are tasks. Fenced
     # examples elsewhere in a report cannot declare a section.
@@ -91,6 +96,8 @@ def leftover_section(report):
         if fence:
             if re.fullmatch(r" {0,3}" + re.escape(fence[0]) + "{" + str(len(fence)) + r",}\s*", line): fence = None
             continue
+        # An inline span such as ```see code``` is not an opening fence.
+        if marker and marker[1][0] in line[marker.end():]: marker = None
         if marker:
             fence = marker[1]
             continue
@@ -105,31 +112,43 @@ def leftover_section(report):
     if start is not None: spans.append((start, len(lines)))
     sections, items, kept_count = [], [], 0
     for start, end in spans:
-        section_items, kept, blanks, active = [], [], [], False
+        candidates, kept, blanks, active = [], [], [], False
+        first = next((i for i in range(start, end) if lines[i].strip()), end)
         for i in range(start, end):
             line = lines[i]
-            bullet = re.match(r"^(?:[-*+]|\d+[.)])\s+(.+)$", line) if i in unfenced else None
+            # v0.1.0 stripped the whole section before parsing, so its first
+            # bullet could be indented. Keep that normalisation and its keys.
+            bullet = re.match(r"^(?:[-*+]|\d+[.)])\s+(.+)$", line.lstrip() if i == first else line) if i in unfenced else None
             if bullet and bullet[1].strip():
                 kept.extend(blanks)
                 blanks = []
-                section_items.append(bullet[1].strip())
+                candidates.append([bullet[1].strip(), [i]])
                 active = True
-            elif not line.strip(): blanks.append(line)
+            elif not line.strip(): blanks.append(i)
             elif active and line[:1].isspace():
-                section_items[-1] += "\n" * len(blanks) + "\n" + line.strip()
+                candidates[-1][0] += "\n" * len(blanks) + "\n" + line.strip()
+                candidates[-1][1].extend([*blanks, i])
                 blanks = []
             else:
                 kept.extend(blanks)
                 blanks = []
-                kept.append(line)
+                kept.append(i)
                 active = False
         kept.extend(blanks)
-        section_items = list(dict.fromkeys(item.strip() for item in section_items))
+        section_items, rejected = [], set()
+        for text, indices in candidates:
+            text = text.strip()
+            if leftover_fits_fid(text): section_items.append(text)
+            else:
+                kept.extend(indices)
+                rejected.update(indices)
+        section_items = list(dict.fromkeys(section_items))
+        kept.sort()
         if section_items:
-            kept = [line for line in kept if line.strip().lower() not in ("none", "none.")]
+            kept = [i for i in kept if i not in unfenced or i in rejected or lines[i].strip().lower() not in ("none", "none.")]
         # A lone None is the usual empty marker, not prose worth logging.
-        kept_count += sum(line.strip().lower() not in ("", "none", "none.") for line in kept)
-        sections.append((start, end, section_items, kept))
+        kept_count += sum(bool(lines[i].strip()) and (i not in unfenced or i in rejected or lines[i].strip().lower() not in ("none", "none.")) for i in kept)
+        sections.append((start, end, section_items, [lines[i] for i in kept]))
         items.extend(section_items)
     return sections, list(dict.fromkeys(items)), kept_count
 def file_leftovers(cwd, actor, task_id, report_path):

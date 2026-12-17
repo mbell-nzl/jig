@@ -139,11 +139,15 @@ A run proceeds as follows:
    is treated as empty for older reports. Handle repeated sections in place.
    Keep other lines, including prose and empty bullets, unchanged and in order
    after the filed items in each section. Drop a bare `None` or `None.` line
-   only in a section with tasks. A section with no tasks stays exactly as
-   written. Log one line when other text is kept in the PR body; report wording
-   never stops the loop. Each task is created as the agent builder, at
-   Standard, with the complete item as criterion 1 (continuation lines folded
-   to spaces for fid's single-line `--text`) and a `discovered_from` link to the
+   only outside fenced blocks in a section that files tasks. A section that
+   files no tasks stays exactly as written. Before creating a task, check its
+   title and folded criterion against fid's text limits: 512 and 4096 UTF-8
+   bytes respectively, with no embedded ASCII control characters. Keep an
+   item that fails either check unchanged with the other retained text, and
+   continue filing the remaining items. Log one line when text is kept;
+   report wording never stops the loop. Each task is created as the agent
+   builder, at Standard, with the complete item as criterion 1 (continuation
+   lines folded to spaces for fid's single-line `--text`) and a `discovered_from` link to the
    source. The tasks wait for a person's acceptance; the loop never accepts them.
    The backlog must allow tasks without a sequence. Malformed configuration or
    a refused write stops the loop through its usual interruption handling.
