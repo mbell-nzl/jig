@@ -130,3 +130,11 @@ Don't tag: Mark tags after he merges.
 Run jig's checks as `AGENTS.md` says, including `sh loops/selftest.sh` and
 the skill trigger tests if they cover the changed descriptions, and show each
 command with its last output line in the PR.
+
+## Done when
+
+Sections 1–3 are built as written; no report wording, fence or unusual
+character can stop the loop or lose a bullet or a line of the report; existing
+reports file the same tasks with the same retry keys as v0.1.0; and jig's
+checks (install tests, `sh loops/selftest.sh`, the orchestrate script tests)
+pass, each shown in the PR with its last output line.
