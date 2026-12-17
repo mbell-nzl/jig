@@ -27,7 +27,11 @@ the brief for each item in it.
    - **None:** the change alters nothing an agent or person would do, such
      as a typo, link, placeholder or formatting. Mark reads the diff.
    - **One:** a small change in behaviour, in one skill, script or check,
-     that changes no decision in a brief. GPT-6.3 Astra reviews.
+     that changes no decision in a brief. One reviewer, from the other
+     provider than the author when usage allows: GPT-6.3 Astra for a PR
+     Claude wrote; for one Codex wrote, a fresh Claude Opus 5.5 session,
+     or Astra when Claude usage is short. Codex has the larger allowance,
+     so Claude's goes to planning and orchestration first.
    - **Two:** plan items and anything larger. In round 1 of a PR Codex
      wrote, Astra and a fresh Claude Opus 5.5 session review independently.
      Opus replaces gpt-6.1-sol to give one non-OpenAI view (Mark's
