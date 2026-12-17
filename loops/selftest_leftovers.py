@@ -132,6 +132,7 @@ class LeftoversTest(unittest.TestCase):
     def test_fences_keep_literal_none_and_inline_spans_do_not_hide_tasks(self):
         examples = (
             "```text\nNone.\n- Example only\n```\n",
+            "~~~text~\nNone.\n- Example only\n~~~\n",
             "~~~~text\nNone.\n```\n- Example only\n~~~\n~~~~~\n",
             "````text\nNone.\n~~~\n- Example only\n```\n`````\n",
         )

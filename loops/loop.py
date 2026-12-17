@@ -97,7 +97,7 @@ def leftover_section(report):
             if re.fullmatch(r" {0,3}" + re.escape(fence[0]) + "{" + str(len(fence)) + r",}\s*", line): fence = None
             continue
         # An inline span such as ```see code``` is not an opening fence.
-        if marker and marker[1][0] in line[marker.end():]: marker = None
+        if marker and marker[1][0] == "`" and "`" in line[marker.end():]: marker = None
         if marker:
             fence = marker[1]
             continue
