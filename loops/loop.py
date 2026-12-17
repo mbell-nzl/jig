@@ -84,7 +84,8 @@ def print_pending(cwd):
 def leftover_section(report):
     # Only top-level list items in a real level-two section are tasks. Fenced
     # examples elsewhere in a report cannot declare a section.
-    lines, start, end, fence = report.splitlines(keepends=True), None, None, None
+    lines, start, fence = report.splitlines(keepends=True), None, None
+    spans, unfenced = [], set()
     for i, line in enumerate(lines):
         marker = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
         if fence:
@@ -93,32 +94,54 @@ def leftover_section(report):
         if marker:
             fence = marker[1]
             continue
+        unfenced.add(i)
         heading = re.match(r"^(#{1,2})\s+(.+?)\s*#*\s*$", line)
         if not heading: continue
-        if start is not None and end is None: end = i
+        if start is not None:
+            spans.append((start, i))
+            start = None
         if heading[1] == "##" and heading[2].strip().lower() == "left over":
-            if start is not None: raise RuntimeError("duplicate ## Left over section")
-            start = i
-    if start is None: return report, [], ""
-    end = len(lines) if end is None else end
-    content, items = "".join(lines[start + 1:end]).strip(), []
-    if content.lower() not in ("", "none", "none."):
-        for line in content.splitlines():
-            bullet = re.match(r"^(?:[-*+]|\d+[.)])\s+(.+)$", line)
-            if bullet and bullet[1].strip(): items.append(bullet[1].strip())
-            elif not line.strip():
-                if items: items[-1] += "\n"
-            elif line[:1].isspace() and items: items[-1] += "\n" + line.strip()
-            else: raise RuntimeError("invalid ## Left over: use one top-level bullet per task, or None.")
-    return "".join(lines[:start]), list(dict.fromkeys(item.strip() for item in items)), "".join(lines[end:])
+            start = i + 1
+    if start is not None: spans.append((start, len(lines)))
+    sections, items, kept_count = [], [], 0
+    for start, end in spans:
+        section_items, kept, blanks, active = [], [], [], False
+        for i in range(start, end):
+            line = lines[i]
+            bullet = re.match(r"^(?:[-*+]|\d+[.)])\s+(.+)$", line) if i in unfenced else None
+            if bullet and bullet[1].strip():
+                kept.extend(blanks)
+                blanks = []
+                section_items.append(bullet[1].strip())
+                active = True
+            elif not line.strip(): blanks.append(line)
+            elif active and line[:1].isspace():
+                section_items[-1] += "\n" * len(blanks) + "\n" + line.strip()
+                blanks = []
+            else:
+                kept.extend(blanks)
+                blanks = []
+                kept.append(line)
+                active = False
+        kept.extend(blanks)
+        section_items = list(dict.fromkeys(item.strip() for item in section_items))
+        if section_items:
+            kept = [line for line in kept if line.strip().lower() not in ("none", "none.")]
+        # A lone None is the usual empty marker, not prose worth logging.
+        kept_count += sum(line.strip().lower() not in ("", "none", "none.") for line in kept)
+        sections.append((start, end, section_items, kept))
+        items.extend(section_items)
+    return sections, list(dict.fromkeys(items)), kept_count
 def file_leftovers(cwd, actor, task_id, report_path):
-    report = report_path.read_text()
-    before, items, after = leftover_section(report)
+    with report_path.open(newline="") as stream: report = stream.read()
+    sections, items, kept_count = leftover_section(report)
+    if kept_count:
+        print(f"left over: kept {kept_count} line{'s' if kept_count != 1 else ''} in the PR body ({task_id})", flush=True)
     if not items: return report_path
     epic = os.getenv("LOOP_BACKLOG_EPIC", "")
     if not epic.strip(): raise RuntimeError("LOOP_BACKLOG_EPIC must name the backlog epic for Left over tasks")
     if not actor.startswith("agent:"): raise RuntimeError("Left over tasks require an agent builder actor so they await acceptance")
-    rendered = []
+    rendered = {}
     for text in items:
         # The journal owns retry state. Keys survive new sessions, report paths,
         # item reordering and changed heads; partial filing resumes each step.
@@ -128,10 +151,17 @@ def file_leftovers(cwd, actor, task_id, report_path):
         fid(cwd, "issue", "ac", "add", discovered, "--ordinal", "1", "--text", " ".join(text.splitlines()), "--actor", actor, "--idempotency-key", key + "-criterion")
         fid(cwd, "link", "add", discovered, "discovered_from", task_id, "--from-type", "issue", "--to-type", "issue",
             "--actor", actor, "--idempotency-key", key + "-link")
-        rendered.append(f"- `{discovered}`: " + text.replace("\n", "\n  "))
+        rendered[text] = f"- `{discovered}`: " + text.replace("\n", "\n  ")
         print(f"left over: {discovered} discovered_from {task_id}", flush=True)
+    lines, chunks, cursor = report.splitlines(keepends=True), [], 0
+    for start, end, section_items, kept in sections:
+        if not section_items: continue  # Leave empty sections exactly as written.
+        chunks.append("".join(lines[cursor:start]))
+        chunks.append("\n" + "\n".join(rendered[text] for text in section_items) + "\n\n" + "".join(kept))
+        cursor = end
+    chunks.append("".join(lines[cursor:]))
     body = report_path.with_name("pr-body.md")
-    body.write_text(before + "## Left over\n\n" + "\n".join(rendered) + "\n\n" + after)
+    body.write_text("".join(chunks))
     return body
 def record_answers(cwd, actor, task_id, path):
     try:

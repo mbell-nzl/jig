@@ -39,7 +39,8 @@ codex or claude in them, and push nowhere.
 Write build's completion report to LOOP_REPORT, outside the worktree, as the
 PR body. Name the lane, use `backticks` for paths on its "What to read first:"
 line, and include a ## Rollback section for Assured work.
-Use a `## Left over` section with one top-level bullet per discovered task:
+Use `## Left over` as the report's last section, with nothing following it.
+Use one top-level bullet per discovered task:
 the first line is its title; indent any further detail under that bullet.
 Use `None.` when there is no leftover work. The loop files each item in its
 configured backlog as an agent-created task awaiting a person's acceptance,

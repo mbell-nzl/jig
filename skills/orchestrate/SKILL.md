@@ -1,6 +1,6 @@
 ---
 name: orchestrate
-description: Run a project as its orchestrator - plan and brief the work, start a fresh builder session for each task, get every change reviewed, merge or answer only what the person has delegated, and report. Use when named at the start of an orchestration session; not for building a task yourself (build) or a one-off report (catch-up).
+description: Run a project as its orchestrator - plan and brief the work, start a fresh builder session for each task, get the required reviews, merge or answer only what the person has delegated, and report. Use when named at the start of an orchestration session; not for building a task yourself (build) or a one-off report (catch-up).
 disable-model-invocation: true
 ---
 
@@ -60,6 +60,8 @@ approved the epic.
 Done when the task's PR is open, or its question is with the person.
 
 ## 4. Review
+
+For work done outside the loop:
 
 1. The reviewers the orchestration doc names (by default two, on different
    models) review the PR independently in fresh sessions,
@@ -143,7 +145,7 @@ The orchestration doc gives each delegation a date, a scope and a prefix.
   more reversible option and flag it in your next report. An answer that
   would change a recorded decision, a public interface or the data model
   goes to the person.
-- Approvals, waivers, lane or risk changes and check changes are never
+- Approvals, waivers, lane reductions, risk changes and check changes are never
   delegated: hand the person each command, as catch-up says.
 - To widen a delegation, propose it with the evidence that would show
   quality slipping and how to narrow it again.
@@ -178,7 +180,12 @@ The `fid-*.sh` scripts are additional shell entry points; run them with `sh`.
   gives the person's commands. Read the ledger with `fid sql` when a command
   shows too little.
 - The loop, `loops/loop.py` (see `loops/README.md`), builds and picks review
-  streams by policy, records rounds and routes rework. You still handle
+  streams by policy, records rounds and routes rework. fid schedules each
+  lane's reviews: none for Routine unless test files change (then a
+  test-adequacy review), a code review for Standard, and a separate review
+  as well for Assured. Don't arrange reviews around the loop that fid doesn't
+  require. When a docs-only task changes what the project does, raise its
+  lane when filing it (see [plan-work](../plan-work/SKILL.md)). You still handle
   step 4's disagreements and decisions, check findings left without a fix
   session (including open minors after APPROVE), and ask for the whole kind
   to be closed when it recurs. fid posts the recorded rounds; use step 4's

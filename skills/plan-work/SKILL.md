@@ -63,6 +63,10 @@ sequence. Read policy from the committed `.fid.toml` at local
 across likely paths: configured path floors; Assured for `.fid.toml`,
 `.github/workflows/**` and every check's `defined_by` paths; Standard for
 unmatched ordinary paths.
+A docs-only task is Routine by path and gets no code review. Raise it to
+Standard when its content changes what the project does, such as specs,
+security or quality rules, or runbooks, so a reviewer checks it against the
+brief. Raising a lane is allowed; only the person lowers one.
 Use sequential scheduling to enforce the planned order.
 
 Add each task's criteria with `fid issue ac add`, and each epic validation

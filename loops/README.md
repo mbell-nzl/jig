@@ -136,8 +136,12 @@ A run proceeds as follows:
    backlog epic before publishing. Use one top-level bullet per task, with a
    title on its first line and indented continuation lines for details; `None.`
    means no work. Numbered top-level items are also accepted. An absent section
-   is treated as empty for older reports. Other prose or repeated sections stop
-   the loop before any filing. Each task is created as the agent builder, at
+   is treated as empty for older reports. Handle repeated sections in place.
+   Keep other lines, including prose and empty bullets, unchanged and in order
+   after the filed items in each section. Drop a bare `None` or `None.` line
+   only in a section with tasks. A section with no tasks stays exactly as
+   written. Log one line when other text is kept in the PR body; report wording
+   never stops the loop. Each task is created as the agent builder, at
    Standard, with the complete item as criterion 1 (continuation lines folded
    to spaces for fid's single-line `--text`) and a `discovered_from` link to the
    source. The tasks wait for a person's acceptance; the loop never accepts them.
