@@ -137,6 +137,9 @@ A run proceeds as follows:
    title on its first line and indented continuation lines for details; `None.`
    means no work. Numbered top-level items are also accepted. An absent section
    is treated as empty for older reports. Handle repeated sections in place.
+   After a bullet, any indented line is detail, including a fence; only an
+   unindented nonblank line ends the item. Outside that detail, a backtick or
+   tilde fence at zero to three spaces starts an example kept whole as prose.
    Keep other lines, including prose and empty bullets, unchanged and in order
    after the filed items in each section. Drop a bare `None` or `None.` line
    only outside fenced blocks in a section that files tasks. A section that
@@ -144,7 +147,9 @@ A run proceeds as follows:
    title and folded criterion against fid's text limits: 512 and 4096 UTF-8
    bytes respectively, with no embedded ASCII control characters. Keep an
    item that fails either check unchanged with the other retained text, and
-   continue filing the remaining items. Log one line when text is kept;
+   continue filing the remaining items. Only LF separates physical lines;
+   CRLF bytes and other control characters stay with their line through
+   parsing and preflight. Log one line when text is kept;
    report wording never stops the loop. Each task is created as the agent
    builder, at Standard, with the complete item as criterion 1 (continuation
    lines folded to spaces for fid's single-line `--text`) and a `discovered_from` link to the

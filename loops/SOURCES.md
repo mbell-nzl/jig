@@ -46,6 +46,20 @@ Tab, NUL, DEL, UTF-8 byte boundaries, mixed retained/filed items and
 operational write failures have separate coverage. `selftest.py` is
 unchanged; its intermittent caller-snapshot race predates this work.
 
+Fix round 2, from Astra's reconciled review of `939cdd4`, supplied on
+2026-12-18: split report lines, titles and folded criteria on LF only, so
+other line-break controls reach preflight with the whole item. Use
+v0.1.0's minimum continuation indent (any space or tab) instead of a
+CommonMark list model: an indented fence after a bullet is detail and
+cannot hide a later bullet. Only fences outside that detail protect example
+blocks, which stay whole as prose. Named regressions cover both reported
+failures. A deterministic standard-library generator (seed 20261218) checks
+3,000 reports for line retention, safe fid fields and exact request/retry-key
+compatibility with main's parser and filer loaded through `git show`.
+The generator also checks complete margin examples at indents zero to
+three and exact retained bytes for unique payload lines. No dependency or
+external implementation was added.
+
 `prompts/judge.md` and `selftest.sh` are byte-for-byte copies, including
 their file modes. No Go test files are copied: fid's policy tests and
 integration journeys stay in fid. Role/model defaults, one reviewer command

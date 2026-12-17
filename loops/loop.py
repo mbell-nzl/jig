@@ -85,13 +85,23 @@ def leftover_fits_fid(text):
     # fid CLI refusals: titles allow 512 UTF-8 bytes, criteria 4096;
     # both reject embedded ASCII controls. Check both before any write.
     return all(value.strip() and len(value.encode()) <= limit and not re.search(r"[\x00-\x1f\x7f]", value)
-               for value, limit in ((text.splitlines()[0], 512), (" ".join(text.splitlines()), 4096)))
+               for value, limit in ((text.split("\n")[0], 512), (" ".join(text.split("\n")), 4096)))
+def report_lines(text):
+    # Only LF ends a physical line. Keep CRLF and all other characters intact.
+    lines = text.split("\n")
+    return [line + "\n" for line in lines[:-1]] + ([lines[-1]] if lines[-1] else [])
 def leftover_section(report):
     # Only top-level list items in a real level-two section are tasks. Fenced
     # examples elsewhere in a report cannot declare a section.
-    lines, start, fence = report.splitlines(keepends=True), None, None
+    lines, start, fence = report_lines(report), None, None
     spans, unfenced = [], set()
+    active, first = False, True
     for i, line in enumerate(lines):
+        # Match v0.1.0's continuation rule: any indentation after a bullet
+        # is detail. Fences there have no effect on section or bullet parsing.
+        if not fence and start is not None and active and line.startswith((" ", "\t")):
+            unfenced.add(i)
+            continue
         marker = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
         if fence:
             if re.fullmatch(r" {0,3}" + re.escape(fence[0]) + "{" + str(len(fence)) + r",}\s*", line): fence = None
@@ -100,33 +110,45 @@ def leftover_section(report):
         if marker and marker[1][0] == "`" and "`" in line[marker.end():]: marker = None
         if marker:
             fence = marker[1]
+            active = False
+            first = False
             continue
         unfenced.add(i)
         heading = re.match(r"^(#{1,2})\s+(.+?)\s*#*\s*$", line)
-        if not heading: continue
+        if not heading:
+            if start is not None and line.strip(" \t\r\n"):
+                bullet = re.match(r"^(?:[-*+]|\d+[.)])[ \t]+(.+)$", line.lstrip(" \t") if first else line)
+                active = bool(bullet and bullet[1].strip(" \t\r\n"))
+                first = False
+            continue
         if start is not None:
             spans.append((start, i))
             start = None
         if heading[1] == "##" and heading[2].strip().lower() == "left over":
             start = i + 1
+        active, first = False, True
     if start is not None: spans.append((start, len(lines)))
     sections, items, kept_count = [], [], 0
     for start, end in spans:
         candidates, kept, blanks, active = [], [], [], False
-        first = next((i for i in range(start, end) if lines[i].strip()), end)
+        first = next((i for i in range(start, end) if lines[i].strip(" \t\r\n")), end)
         for i in range(start, end):
             line = lines[i]
             # v0.1.0 stripped the whole section before parsing, so its first
             # bullet could be indented. Keep that normalisation and its keys.
-            bullet = re.match(r"^(?:[-*+]|\d+[.)])\s+(.+)$", line.lstrip() if i == first else line) if i in unfenced else None
-            if bullet and bullet[1].strip():
+            bullet = re.match(r"^(?:[-*+]|\d+[.)])[ \t]+(.+)$", line.lstrip(" \t") if i == first else line) if i in unfenced else None
+            if i not in unfenced:
+                kept.extend([*blanks, i])
+                blanks = []
+                active = False
+            elif bullet and bullet[1].strip(" \t\r\n"):
                 kept.extend(blanks)
                 blanks = []
-                candidates.append([bullet[1].strip(), [i]])
+                candidates.append([bullet[1].strip(" \t\r\n"), [i]])
                 active = True
-            elif not line.strip(): blanks.append(i)
-            elif active and line[:1].isspace():
-                candidates[-1][0] += "\n" * len(blanks) + "\n" + line.strip()
+            elif not line.strip(" \t\r\n"): blanks.append(i)
+            elif active and line.startswith((" ", "\t")):
+                candidates[-1][0] += "\n" * len(blanks) + "\n" + line.strip(" \t\r\n")
                 candidates[-1][1].extend([*blanks, i])
                 blanks = []
             else:
@@ -137,7 +159,7 @@ def leftover_section(report):
         kept.extend(blanks)
         section_items, rejected = [], set()
         for text, indices in candidates:
-            text = text.strip()
+            text = text.strip(" \t\r\n")
             if leftover_fits_fid(text): section_items.append(text)
             else:
                 kept.extend(indices)
@@ -145,9 +167,9 @@ def leftover_section(report):
         section_items = list(dict.fromkeys(section_items))
         kept.sort()
         if section_items:
-            kept = [i for i in kept if i not in unfenced or i in rejected or lines[i].strip().lower() not in ("none", "none.")]
+            kept = [i for i in kept if i not in unfenced or i in rejected or lines[i].strip(" \t\r\n").lower() not in ("none", "none.")]
         # A lone None is the usual empty marker, not prose worth logging.
-        kept_count += sum(bool(lines[i].strip()) and (i not in unfenced or i in rejected or lines[i].strip().lower() not in ("none", "none.")) for i in kept)
+        kept_count += sum(bool(lines[i].strip(" \t\r\n")) and (i not in unfenced or i in rejected or lines[i].strip(" \t\r\n").lower() not in ("none", "none.")) for i in kept)
         sections.append((start, end, section_items, [lines[i] for i in kept]))
         items.extend(section_items)
     return sections, list(dict.fromkeys(items)), kept_count
@@ -165,14 +187,14 @@ def file_leftovers(cwd, actor, task_id, report_path):
         # The journal owns retry state. Keys survive new sessions, report paths,
         # item reordering and changed heads; partial filing resumes each step.
         key = "loop-leftover-" + hashlib.sha256(json.dumps([task_id, text]).encode()).hexdigest()
-        discovered = fid(cwd, "issue", "create", "--kind", "task", "--lane", "standard", "--title", text.splitlines()[0],
+        discovered = fid(cwd, "issue", "create", "--kind", "task", "--lane", "standard", "--title", text.split("\n")[0],
                          "--epic", epic, "--actor", actor, "--idempotency-key", key + "-create")["issue"]["id"]
-        fid(cwd, "issue", "ac", "add", discovered, "--ordinal", "1", "--text", " ".join(text.splitlines()), "--actor", actor, "--idempotency-key", key + "-criterion")
+        fid(cwd, "issue", "ac", "add", discovered, "--ordinal", "1", "--text", " ".join(text.split("\n")), "--actor", actor, "--idempotency-key", key + "-criterion")
         fid(cwd, "link", "add", discovered, "discovered_from", task_id, "--from-type", "issue", "--to-type", "issue",
             "--actor", actor, "--idempotency-key", key + "-link")
         rendered[text] = f"- `{discovered}`: " + text.replace("\n", "\n  ")
         print(f"left over: {discovered} discovered_from {task_id}", flush=True)
-    lines, chunks, cursor = report.splitlines(keepends=True), [], 0
+    lines, chunks, cursor = report_lines(report), [], 0
     for start, end, section_items, kept in sections:
         if not section_items: continue  # Leave empty sections exactly as written.
         chunks.append("".join(lines[cursor:start]))

@@ -1,9 +1,13 @@
 """Builder report filing, including partial writes and repeated hand-offs."""
+from collections import Counter
 import json
 import os
 from pathlib import Path
+import random
+import re
 import subprocess
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -202,6 +206,166 @@ class LeftoversTest(unittest.TestCase):
                      mock.patch.object(loop, "fid", side_effect=[{"issue": {"id": "FID-new"}}] * fail_at + [RuntimeError("operational refusal")]):
                     with self.assertRaisesRegex(RuntimeError, "operational refusal"):
                         loop.file_leftovers(tmp, "agent:builder", "FID-source", report)
+
+    def test_control_line_breaks_reach_preflight_as_one_item(self):
+        for control in ("\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\r"):
+            for rejected in ("- Fix" + control + "None.\n",
+                             "- Fix\n  Detail" + control + "None.\n"):
+                with self.subTest(rejected=rejected), tempfile.TemporaryDirectory() as tmp:
+                    report = Path(tmp) / "report.md"
+                    original = "## Left over\n" + rejected + "- Valid task\n"
+                    report.write_bytes(original.encode())
+                    with mock.patch.dict(os.environ, {"LOOP_BACKLOG_EPIC": "FID-backlog"}), \
+                         mock.patch.object(loop, "fid", return_value={"issue": {"id": "FID-valid"}}) as fid, \
+                         mock.patch("builtins.print") as output:
+                        body = loop.file_leftovers(tmp, "agent:builder", "FID-source", report)
+                    self.assertEqual(fid.call_count, 3)
+                    self.assertIn("Valid task", fid.call_args_list[0].args)
+                    self.assertEqual(body.read_bytes(), ("## Left over\n\n- `FID-valid`: Valid task\n\n" + rejected).encode())
+                    self.assertEqual(report.read_bytes(), original.encode())
+                    self.assertIn("left over: kept", output.call_args_list[0].args[0])
+
+    def test_fences_inside_items_never_hide_the_next_bullet(self):
+        for marker in ("```", "~~~"):
+            for indent in (1, 2, 3, 4):
+                with self.subTest(marker=marker, indent=indent), tempfile.TemporaryDirectory() as tmp:
+                    report = Path(tmp) / "report.md"
+                    detail = " " * indent + marker + "\n"
+                    report.write_text("## Left over\n- First\n    " + marker + "text\n    Example\n" + detail + "- Second\n")
+                    with mock.patch.dict(os.environ, {"LOOP_BACKLOG_EPIC": "FID-backlog"}), \
+                         mock.patch.object(loop, "fid", return_value={"issue": {"id": "FID-new"}}) as fid:
+                        body = loop.file_leftovers(tmp, "agent:builder", "FID-source", report)
+                    creates = [c.args[c.args.index("--title") + 1] for c in fid.call_args_list if c.args[1:3] == ("issue", "create")]
+                    criteria = [c.args[c.args.index("--text") + 1] for c in fid.call_args_list if c.args[1:4] == ("issue", "ac", "add")]
+                    self.assertEqual(creates, ["First", "Second"])
+                    self.assertEqual(criteria, ["First " + marker + "text Example " + marker, "Second"])
+                    self.assertIn("- `FID-new`: Second", body.read_text())
+
+    def test_generated_reports_keep_lines_and_legacy_filings(self):
+        # Run main's actual parser and filer, rather than deriving expected
+        # retry keys with the implementation under test.
+        legacy = types.ModuleType("legacy_loop")
+        legacy.__file__ = loop.__file__
+        source = subprocess.check_output(["git", "show", "main:loops/loop.py"], cwd=Path(__file__).parent, text=True)
+        exec(compile(source, loop.__file__, "exec"), legacy.__dict__)
+        rng = random.Random(20261218)
+        bullets = [("bullet", indent, marker) for indent in range(5) for marker in ("-", "*", "+", "1.", "2)")]
+        details = [("detail", indent, "") for indent in (1, 2, 3, 4, 6)]
+        blanks = [("blank", 0, ""), ("blank", 2, "")]
+        shapes = bullets + details + blanks + [("prose", 0, ""), ("none", 0, ""), ("none", 2, "")]
+        shapes += [("fence", indent, marker) for indent in range(5) for marker in ("```", "~~~~", "~~~", "````")]
+        shapes += [(kind, indent, control) for kind, indent in (("control-bullet", 0), ("control-detail", 2), ("control-prose", 0),
+                                                               ("control-bullet-none", 0), ("control-detail-none", 2))
+                   for control in ("\t", "\x00", "\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x7f")]
+        seen, accepted, compatible = set(), 0, 0
+
+        def normalise(line):
+            line = line.strip(" \t\r\n")
+            line = re.sub(r"^- `FID-\d+`: ", "", line)
+            return re.sub(r"^(?:[-*+]|\d+[.)])[ \t]+", "", line)
+
+        def field(args, flag):
+            return args[args.index(flag) + 1]
+
+        requests, issue_ids = [], {}
+        def fid_reply(cwd, *args):
+            if args[:2] == ("issue", "create"):
+                value, limit = field(args, "--title"), 512
+            elif args[:3] == ("issue", "ac", "add"):
+                value, limit = field(args, "--text"), 4096
+            else:
+                value, limit = "link", 4096
+            # Independent fid-domain assertion, including subprocess's NUL
+            # restriction. Main may parse a report that fid would refuse.
+            if not value.strip() or len(value.encode()) > limit or any(ord(c) < 32 or ord(c) == 127 for c in value):
+                raise ValueError("fid text refusal")
+            requests.append(args)
+            issue = issue_ids.setdefault(value, "FID-" + str(len(issue_ids))) if args[:2] == ("issue", "create") else "FID-unused"
+            return {"issue": {"id": issue}}
+
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.dict(os.environ, {"LOOP_BACKLOG_EPIC": "FID-backlog"}), \
+             mock.patch.object(loop, "fid", side_effect=fid_reply), \
+             mock.patch.object(legacy, "fid", side_effect=fid_reply), \
+             mock.patch("builtins.print"):
+            report = Path(tmp) / "report.md"
+            for case in range(3000):
+                with self.subTest(case=case):
+                    # One third exercise accepted old reports; the rest mix
+                    # all shapes freely, with LF, CRLF and a missing final LF.
+                    pool = bullets + details + blanks if case % 3 == 0 else shapes
+                    chosen = [rng.choice(pool) for _ in range(rng.randint(1, 24))]
+                    lines, tokens = [], []
+                    for index, shape in enumerate(chosen):
+                        seen.add(shape)
+                        kind, indent, value = shape
+                        token = f"r{case:04}l{index:02}"
+                        text = {"bullet": value + " " + token, "detail": token, "prose": token,
+                                "none": "None.", "blank": "", "fence": value,
+                                "control-bullet": "- " + token + "left" + value + "right",
+                                "control-detail": token + "left" + value + "right",
+                                "control-prose": token + "left" + value + "right",
+                                "control-bullet-none": "- " + token + value + "None.",
+                                "control-detail-none": token + value + "None."}[kind]
+                        line = " " * indent + text + rng.choice(("\n", "\r\n"))
+                        if case % 5 == 0 and index == len(chosen) - 1:
+                            line = line.removesuffix("\n").removesuffix("\r")
+                        lines.append(line)
+                        if token in line: tokens.append((token, line))
+                    # These examples start outside an item, at each permitted
+                    # margin indent. Keep their None and bullet lines whole.
+                    example = ""
+                    if case % 3 == 1:
+                        margin = " " * rng.randrange(4)
+                        fence = rng.choice(("```", "~~~"))
+                        example = margin + fence + "text\r\nNone.\r\n- Literal example\r\n" + margin + fence + "\r\n"
+                        lines.insert(0, "- Before example\nProse ends the item.\n" + example)
+                    original = "Report\n## Left over\n" + "".join(lines)
+                    report.write_bytes(original.encode())
+                    requests.clear()
+                    issue_ids.clear()
+                    body = loop.file_leftovers(tmp, "agent:builder", "FID-source", report)
+                    current = requests[:]
+                    rendered = body.read_bytes().decode()
+                    self.assertEqual(report.read_bytes(), original.encode())
+                    if example: self.assertIn(example, rendered)
+                    self.assertTrue(all(loop.leftover_fits_fid(text) for text in loop.leftover_section(original)[1]))
+                    expected = Counter(normalise(line) for line in original.split("\n"))
+                    actual = Counter(normalise(line) for line in rendered.split("\n"))
+                    missing = expected - actual
+                    if current: missing.pop("None.", None)
+                    self.assertEqual(missing, Counter(), (original, rendered))
+                    criteria = [field(a, "--text") for a in current if a[:3] == ("issue", "ac", "add")]
+                    for token, line in tokens:
+                        self.assertEqual(rendered.count(token), 1)
+                        owners = [text for text in criteria if token in text]
+                        self.assertLessEqual(len(owners), 1)
+                        if owners: self.assertIn(normalise(line), owners[0])
+                        else: self.assertIn(line, rendered)
+                    try:
+                        legacy.leftover_section(original)
+                    except RuntimeError:
+                        continue
+                    accepted += 1
+                    requests.clear()
+                    try:
+                        legacy.file_leftovers(tmp, "agent:builder", "FID-source", report)
+                    except ValueError:  # The old parser did no text preflight.
+                        pass
+                    # Compare all completed old filings, including every flag
+                    # and all three retry keys. A refused partial task is not filed.
+                    old = {field(a, "--idempotency-key"): a for a in requests}
+                    new = {field(a, "--idempotency-key"): a for a in current}
+                    for key in old:
+                        if key.endswith("-link"):
+                            compatible += 1
+                            for suffix in ("create", "criterion", "link"):
+                                request_key = key.removesuffix("link") + suffix
+                                self.assertEqual(new.get(request_key), old[request_key], original)
+        self.assertEqual(seen, set(shapes))
+        self.assertGreater(accepted, 500)
+        self.assertGreater(compatible, 500)
+        print(f"generated reports: 3000; main accepted: {accepted}; completed legacy filings matched: {compatible}")
 
     def test_filing_and_restarts(self):
         for stop_after in (None, 1, 2, 3, 4, 5, 6):
