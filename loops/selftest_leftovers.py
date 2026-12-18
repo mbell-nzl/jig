@@ -150,7 +150,9 @@ started = time.perf_counter()
 for heading in ("## A" + " " * 100000 + "B", "## A" + " " * 100000,
                 "##" + " " * 100000):
     report = heading + "\\n## Left over\\n- Real\\n"
-    assert loop.leftover_section(report)[1] == ["Real"]
+    items = loop.leftover_section(report)[1]
+    if items != ["Real"]:
+        raise AssertionError(items)
 print(time.perf_counter() - started)
 '''
         result = subprocess.run([sys.executable, "-c", code], cwd=Path(loop.__file__).parent,

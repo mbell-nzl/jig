@@ -105,6 +105,10 @@ a child process bounds the 100,000-space regression and requires parsing
 in under half a second. The 181,774-byte fixture adds these nine named cases
 without changing any earlier entry or generated expectation.
 
+Fix round 6, from Astra's reconciled review of `000fcd9`, supplied on
+2026-12-18: run the timed parser call outside a bare assertion and raise
+explicitly on unexpected items, so `PYTHONOPTIMIZE=1` cannot skip the work.
+
 `prompts/judge.md` and `selftest.sh` are byte-for-byte copies, including
 their file modes. No Go test files are copied: fid's policy tests and
 integration journeys stay in fid. Role/model defaults, one reviewer command
