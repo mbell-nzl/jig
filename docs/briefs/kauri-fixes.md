@@ -138,3 +138,20 @@ character can stop the loop or lose a bullet or a line of the report; existing
 reports file the same tasks with the same retry keys as v0.1.0; and jig's
 checks (install tests, `sh loops/selftest.sh`, the orchestrate script tests)
 pass, each shown in the PR with its last output line.
+
+## Decided during review (2026-12-18)
+
+The orchestrator settled this under Mark's delegation for minor technical
+questions; Mark may reverse it.
+
+- **Line breaks other than LF.** v0.1.0 split report lines with
+  `str.splitlines()`, so it also broke lines at a bare CR, vertical tab, form
+  feed, `\x1c`–`\x1e`, NEL, U+2028 and U+2029. v0.1.1 splits on LF only (a CR
+  before the LF belongs to the ending), so such a character stays inside its
+  item and fid's checks decide whether the item can be filed (round 2). This
+  takes precedence over v0.1.0 compatibility: a report containing one of
+  those characters may file different tasks or keys from v0.1.0. Every other
+  report v0.1.0 filed must give exactly the same tasks, criteria and retry
+  keys. The release note says so. Such characters don't appear in
+  builder-written reports in practice, and the difference matters only to a
+  filing interrupted by the upgrade itself.
