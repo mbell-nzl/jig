@@ -139,7 +139,8 @@ A run proceeds as follows:
    is treated as empty for older reports. Handle repeated sections in place.
    After a bullet, any indented line is detail, including a fence; only an
    unindented nonblank line ends the item. Outside that detail, a backtick or
-   tilde fence at zero to three spaces starts an example kept whole as prose.
+   tilde fence at zero to three formatting spaces starts an example kept whole
+   as prose.
    Keep other lines, including prose and empty bullets, unchanged and in order
    after the filed items in each section. Drop a bare `None` or `None.` line
    only outside fenced blocks in a section that files tasks. A section that
@@ -148,8 +149,12 @@ A run proceeds as follows:
    bytes respectively, with no embedded ASCII control characters. Keep an
    item that fails either check unchanged with the other retained text, and
    continue filing the remaining items. Only LF separates physical lines;
-   CRLF bytes and other control characters stay with their line through
-   parsing and preflight. Log one line when text is kept;
+   one trailing CR is part of the line ending. Formatting whitespace follows
+   Python's `str.isspace()` except for the characters `str.splitlines()`
+   treats as line breaks. Use it for separators, indentation and trimming,
+   preserving v0.1.0's item text and retry keys for Unicode spaces. Other
+   characters stay in the item through preflight. Retained lines keep their
+   original bytes, including CRLF. Log one line when text is kept;
    report wording never stops the loop. Each task is created as the agent
    builder, at Standard, with the complete item as criterion 1 (continuation
    lines folded to spaces for fid's single-line `--text`) and a `discovered_from` link to the
@@ -163,6 +168,10 @@ A run proceeds as follows:
    key refuse. The original `report.md` is retained; `pr-body.md` lists each
    discovered task ID alongside its item. Both PR creation and updates use it.
    Orchestrators no longer file builder leftovers by hand.
+   The loop ships `selftest_leftovers_v010.json` beside its self-tests: frozen
+   v0.1.0 requests from jig commit `6ae2ef9`, with full named cases and
+   per-report digests for the generated corpus. Copy the fixture when updating
+   an owned loop; compatibility checks need no jig history or `main` branch.
    Push to origin, open
    a draft PR with the report as its body (or reuse the branch's open PR),
    and hand off. A new PR's title uses the oldest `feat` commit subject in

@@ -81,10 +81,18 @@ def print_pending(cwd):
         if warning["kind"] == "review-post-pending":
             print(f"review-post-pending: {warning['summary']}; {warning['next_action']}", flush=True)
     return status
+# str.isspace(), excluding LF and every other str.splitlines() separator.
+# One set governs recognition, indentation, trimming and item comparison.
+FORMATTING_WHITESPACE = " \t\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000"
+FORMATTING = "[" + re.escape(FORMATTING_WHITESPACE) + "]"
+
+def leftover_bullet(line, first=False):
+    return re.match(r"^(?:[-*+]|\d+[.)])" + FORMATTING + r"+(.+)$", line.lstrip(FORMATTING_WHITESPACE) if first else line)
+
 def leftover_fits_fid(text):
     # fid CLI refusals: titles allow 512 UTF-8 bytes, criteria 4096;
     # both reject embedded ASCII controls. Check both before any write.
-    return all(value.strip() and len(value.encode()) <= limit and not re.search(r"[\x00-\x1f\x7f]", value)
+    return all(value and not value.isspace() and len(value.encode()) <= limit and not re.search(r"[\x00-\x1f\x7f]", value)
                for value, limit in ((text.split("\n")[0], 512), (" ".join(text.split("\n")), 4096)))
 def report_lines(text):
     # Only LF ends a physical line. Keep CRLF and all other characters intact.
@@ -94,17 +102,19 @@ def leftover_section(report):
     # Only top-level list items in a real level-two section are tasks. Fenced
     # examples elsewhere in a report cannot declare a section.
     lines, start, fence = report_lines(report), None, None
+    # Remove just the physical ending for parsing; keep source bytes in lines.
+    content = [line.removesuffix("\n").removesuffix("\r") for line in lines]
     spans, unfenced = [], set()
     active, first = False, True
-    for i, line in enumerate(lines):
+    for i, line in enumerate(content):
         # Match v0.1.0's continuation rule: any indentation after a bullet
         # is detail. Fences there have no effect on section or bullet parsing.
-        if not fence and start is not None and active and line.startswith((" ", "\t")):
+        if not fence and start is not None and active and bool(line) and line[0] in FORMATTING_WHITESPACE:
             unfenced.add(i)
             continue
-        marker = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
+        marker = re.match("^" + FORMATTING + r"{0,3}(`{3,}|~{3,})", line)
         if fence:
-            if re.fullmatch(r" {0,3}" + re.escape(fence[0]) + "{" + str(len(fence)) + r",}\s*", line): fence = None
+            if re.fullmatch(FORMATTING + "{0,3}" + re.escape(fence[0]) + "{" + str(len(fence)) + ",}" + FORMATTING + "*", line): fence = None
             continue
         # An inline span such as ```see code``` is not an opening fence.
         if marker and marker[1][0] == "`" and "`" in line[marker.end():]: marker = None
@@ -114,41 +124,41 @@ def leftover_section(report):
             first = False
             continue
         unfenced.add(i)
-        heading = re.match(r"^(#{1,2})\s+(.+?)\s*#*\s*$", line)
+        heading = re.match(r"^(#{1,2})" + FORMATTING + r"+(.+?)" + FORMATTING + "*#*" + FORMATTING + "*$", line)
         if not heading:
-            if start is not None and line.strip(" \t\r\n"):
-                bullet = re.match(r"^(?:[-*+]|\d+[.)])[ \t]+(.+)$", line.lstrip(" \t") if first else line)
-                active = bool(bullet and bullet[1].strip(" \t\r\n"))
+            if start is not None and line.strip(FORMATTING_WHITESPACE):
+                bullet = leftover_bullet(line, first)
+                active = bool(bullet and bullet[1].strip(FORMATTING_WHITESPACE))
                 first = False
             continue
         if start is not None:
             spans.append((start, i))
             start = None
-        if heading[1] == "##" and heading[2].strip().lower() == "left over":
+        if heading[1] == "##" and heading[2].strip(FORMATTING_WHITESPACE).lower() == "left over":
             start = i + 1
         active, first = False, True
     if start is not None: spans.append((start, len(lines)))
     sections, items, kept_count = [], [], 0
     for start, end in spans:
         candidates, kept, blanks, active = [], [], [], False
-        first = next((i for i in range(start, end) if lines[i].strip(" \t\r\n")), end)
+        first = next((i for i in range(start, end) if content[i].strip(FORMATTING_WHITESPACE)), end)
         for i in range(start, end):
-            line = lines[i]
+            line = content[i]
             # v0.1.0 stripped the whole section before parsing, so its first
             # bullet could be indented. Keep that normalisation and its keys.
-            bullet = re.match(r"^(?:[-*+]|\d+[.)])[ \t]+(.+)$", line.lstrip(" \t") if i == first else line) if i in unfenced else None
+            bullet = leftover_bullet(line, i == first) if i in unfenced else None
             if i not in unfenced:
                 kept.extend([*blanks, i])
                 blanks = []
                 active = False
-            elif bullet and bullet[1].strip(" \t\r\n"):
+            elif bullet and bullet[1].strip(FORMATTING_WHITESPACE):
                 kept.extend(blanks)
                 blanks = []
-                candidates.append([bullet[1].strip(" \t\r\n"), [i]])
+                candidates.append([bullet[1].strip(FORMATTING_WHITESPACE), [i]])
                 active = True
-            elif not line.strip(" \t\r\n"): blanks.append(i)
-            elif active and line.startswith((" ", "\t")):
-                candidates[-1][0] += "\n" * len(blanks) + "\n" + line.strip(" \t\r\n")
+            elif not line.strip(FORMATTING_WHITESPACE): blanks.append(i)
+            elif active and bool(line) and line[0] in FORMATTING_WHITESPACE:
+                candidates[-1][0] += "\n" * len(blanks) + "\n" + line.strip(FORMATTING_WHITESPACE)
                 candidates[-1][1].extend([*blanks, i])
                 blanks = []
             else:
@@ -159,7 +169,7 @@ def leftover_section(report):
         kept.extend(blanks)
         section_items, rejected = [], set()
         for text, indices in candidates:
-            text = text.strip(" \t\r\n")
+            text = text.strip(FORMATTING_WHITESPACE + "\n")
             if leftover_fits_fid(text): section_items.append(text)
             else:
                 kept.extend(indices)
@@ -167,9 +177,9 @@ def leftover_section(report):
         section_items = list(dict.fromkeys(section_items))
         kept.sort()
         if section_items:
-            kept = [i for i in kept if i not in unfenced or i in rejected or lines[i].strip(" \t\r\n").lower() not in ("none", "none.")]
+            kept = [i for i in kept if i not in unfenced or i in rejected or content[i].strip(FORMATTING_WHITESPACE).lower() not in ("none", "none.")]
         # A lone None is the usual empty marker, not prose worth logging.
-        kept_count += sum(bool(lines[i].strip(" \t\r\n")) and (i not in unfenced or i in rejected or lines[i].strip(" \t\r\n").lower() not in ("none", "none.")) for i in kept)
+        kept_count += sum(bool(content[i].strip(FORMATTING_WHITESPACE)) and (i not in unfenced or i in rejected or content[i].strip(FORMATTING_WHITESPACE).lower() not in ("none", "none.")) for i in kept)
         sections.append((start, end, section_items, [lines[i] for i in kept]))
         items.extend(section_items)
     return sections, list(dict.fromkeys(items)), kept_count
