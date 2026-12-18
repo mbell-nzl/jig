@@ -21,6 +21,11 @@ LINE_BREAKS = ("\r", "\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "
 FIXTURE = Path(__file__).with_name("selftest_leftovers_v010.json")
 
 
+def legacy_line_break_exempt(report):
+    # The brief's review decision exempts non-LF breaks; CRLF is an ending.
+    return any(c in report.replace("\r\n", "\n") for c in LINE_BREAKS)
+
+
 def field(args, flag):
     return args[args.index(flag) + 1]
 
@@ -71,6 +76,10 @@ def generated_reports():
 
 
 class LeftoversTest(unittest.TestCase):
+    def test_formatting_whitespace_matches_python_definitions(self):
+        whitespace = {c for c in map(chr, range(0x110000)) if c.isspace()}
+        self.assertEqual(set(loop.FORMATTING_WHITESPACE), whitespace - set(("\n", *LINE_BREAKS)))
+
     def test_v010_unicode_whitespace_requests(self):
         fixture = json.loads(FIXTURE.read_text())
         for name, case in fixture["named"].items():
@@ -87,6 +96,37 @@ class LeftoversTest(unittest.TestCase):
                      mock.patch.object(loop, "fid", side_effect=fid_reply), mock.patch("builtins.print"):
                     loop.file_leftovers(tmp, "agent:builder", "FID-source", report)
                 self.assertEqual(requests, case["requests"])
+                self.assertTrue(case["completed"])
+                self.assertFalse(legacy_line_break_exempt(case["report"]))
+                self.assertEqual(report.read_bytes(), case["report"].encode())
+                if "retained" in case:
+                    self.assertIn(case["retained"].encode(), report.with_name("pr-body.md").read_bytes())
+
+    def test_v010_line_break_exemptions(self):
+        # Explicit exceptions to legacy request equality, decided in the brief.
+        # Frozen legacy requests show what changes; LF-only items state why.
+        fixture = json.loads(FIXTURE.read_text())
+        for name, case in fixture["line_break_exemptions"].items():
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                self.assertTrue(legacy_line_break_exempt(case["report"]))
+                self.assertTrue(case["completed"])
+                self.assertEqual(loop.leftover_section(case["report"])[1], case["lf_only_items"])
+                report = Path(tmp) / "report.md"
+                report.write_bytes(case["report"].encode())
+                with mock.patch.dict(os.environ, {"LOOP_BACKLOG_EPIC": "FID-backlog"}), \
+                     mock.patch.object(loop, "fid", return_value={"issue": {"id": "FID-new"}}) as fid, \
+                     mock.patch("builtins.print"):
+                    body = loop.file_leftovers(tmp, "agent:builder", "FID-source", report)
+                requests = [list(c.args[1:]) for c in fid.call_args_list]
+                self.assertNotEqual(requests, case["requests"])
+                self.assertEqual(len(requests), 3 * len(case["lf_only_items"]))
+                self.assertEqual([field(a, "--title") for a in requests if a[:2] == ["issue", "create"]],
+                                 [item.split("\n")[0] for item in case["lf_only_items"]])
+                self.assertEqual([field(a, "--text") for a in requests if a[:3] == ["issue", "ac", "add"]],
+                                 [" ".join(item.split("\n")) for item in case["lf_only_items"]])
+                if not requests:
+                    self.assertEqual(body, report)
+                    self.assertEqual(body.read_bytes(), case["report"].encode())
 
     def test_report_items(self):
         for section, expected in (
@@ -287,6 +327,7 @@ class LeftoversTest(unittest.TestCase):
                         loop.file_leftovers(tmp, "agent:builder", "FID-source", report)
 
     def test_control_line_breaks_reach_preflight_as_one_item(self):
+        # These reports are explicitly exempt from v0.1.0 request equality.
         for control in LINE_BREAKS:
             for value in (control + "Fix", "Fi" + control + "x", "Fix" + control):
                 for detail in (False, True):
@@ -337,12 +378,12 @@ class LeftoversTest(unittest.TestCase):
 
     def test_generated_reports_keep_lines_and_legacy_filings(self):
         fixture = json.loads(FIXTURE.read_text())
-        seen, accepted, compatible = set(), 0, 0
+        seen, accepted, compatible, exempt, completed = set(), 0, 0, 0, 0
         corpus = hashlib.sha256()
 
         def normalise(line):
             line = line.removesuffix("\n").removesuffix("\r")
-            line = line.strip(" \t\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000")
+            line = line.strip(" \t\x1f\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000")
             line = re.sub(r"^- `FID-\d+`: ", "", line)
             return re.sub(r"^(?:[-*+]|\d+[.)])[^\S\r\n\v\f\x1c-\x1e\x85\u2028\u2029]+", "", line)
 
@@ -395,18 +436,26 @@ class LeftoversTest(unittest.TestCase):
                     expected = fixture["generated"].get(str(case))
                     if expected is not None:
                         accepted += 1
-                        count, digest = expected
-                        # All completed legacy tasks precede any refused task.
-                        # Compare every argument, including IDs and retry keys.
-                        self.assertEqual(request_digest(current[:3 * count]), digest, original)
-                        self.assertGreaterEqual(len(current), 3 * count)
-                        compatible += count
+                        self.assertEqual(expected["line_break_exempt"], legacy_line_break_exempt(original))
+                        if expected["line_break_exempt"]:
+                            exempt += 1
+                            continue  # Decided LF-only exception; retention and fid safety checked above.
+                        count, digest = expected["request_count"], expected["sha256"]
+                        if expected["completed"]:
+                            self.assertEqual(len(current), count, original)
+                            self.assertEqual(request_digest(current), digest, original)
+                            completed += 1
+                        else:
+                            # Only interrupted filings permit additional requests.
+                            self.assertGreaterEqual(len(current), count)
+                            self.assertEqual(request_digest(current[:count]), digest, original)
+                        compatible += count // 3
         self.assertEqual(corpus.hexdigest(), fixture["corpus_sha256"])
         self.assertEqual(seen, set(shapes))
         self.assertEqual(accepted, len(fixture["generated"]))
         self.assertGreater(accepted, 500)
         self.assertGreater(compatible, 500)
-        print(f"generated reports: 3000; v0.1.0 accepted: {accepted}; completed legacy filings matched: {compatible}")
+        print(f"generated reports: 3000; v0.1.0 accepted: {accepted}; line-break exempt: {exempt}; exact completed reports: {completed}; legacy tasks matched: {compatible}")
 
     def test_filing_and_restarts(self):
         for stop_after in (None, 1, 2, 3, 4, 5, 6):

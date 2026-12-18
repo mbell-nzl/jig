@@ -9,7 +9,7 @@
 | jig: `AGENTS.md`, `docs/plan/v0.1.0.md`, `docs/briefs/loop.md`, `skills/build/`, `agents/reviewer/AGENT.md` and `docs/briefs/install.md` | `7f7ba3e310dd8c89e35869776b1321dda56bee4b` | MIT, Mark Bell; build's sources retain their own notices | Scope, shared builder habits, installed paths and the reviewer/profile interface. The merged build PR's prompt-line map guided the cuts; no external testing prose was copied into the loop. |
 | jig: `docs/briefs/kauri-fixes.md`, recording kauri's Phase 0R report and Mark's decisions of 2026-12-18 | `eed61de1c8c48f850e3dd8df839f936535a8f621` | MIT; jig's root `LICENSE` | v0.1.1: report wording must never block the loop. File recognised tasks and keep everything else visible. |
 | fid CLI: `issue create --help`, `issue ac add --help` and isolated input refusals; `internal/validation/text.go` and `internal/issues/ac.go` | CLI revision `7173ff27d582` (unmodified); source `052c12e54cf73ef8f7842572d60045a4eb752677` | MIT; fid's root `LICENSE` | Fix round 1: observed 512-byte titles, 4096-byte criteria and ASCII-control refusals in disposable repositories, including UTF-8 boundaries. The clean source files confirm the character domain. Wrote a Python preflight; copied no Go implementation. |
-| jig v0.1.0: `loops/loop.py` | `6ae2ef98d9f4e2851b9f12c1960043a22f46f64f` | MIT; jig's root `LICENSE` | Fix round 3: captured requests once into `selftest_leftovers_v010.json` using the unmodified parser and filer with a fid-domain stub. Four named whitespace cases keep full requests; 883 accepted generated reports keep completed-prefix counts and SHA-256 request digests, covering 2,448 complete filings. No legacy code runs in the shipped test. |
+| jig v0.1.0: `loops/loop.py` | `6ae2ef98d9f4e2851b9f12c1960043a22f46f64f` | MIT; jig's root `LICENSE` | Fix rounds 3–4: captured requests into `selftest_leftovers_v010.json` using the unmodified parser and filer with a fid-domain stub. Seventeen named compatible cases and four decided line-break exceptions keep full requests. The unchanged 883 accepted generated reports record completion, exemption, request counts and SHA-256 digests: 876 completed reports require exact requests; seven interrupted filings compare completed-task prefixes. No legacy code runs in the shipped test. |
 
 fid's source checkout is `/home/mark/projects/fid`. The source paths above
 were clean when read on 2026-12-14. Its loop's last changing commit was
@@ -75,6 +75,21 @@ spaces and all non-LF line breaks, using only seeded `randrange` and `choice`.
 Its corpus digest pins the inputs. The shipped 84,271-byte fixture freezes
 v0.1.0's expected requests independently of the consuming repository and
 Python runtime; upgrade instructions include copying it with the loop.
+
+Fix round 4, from Astra's reconciled review of `e987bdd`, supplied on
+2026-12-18: restore v0.1.0's 0–3 ASCII-space fence margin for both opening
+and closing fences. Compute formatting whitespace from `str.isspace()` and
+`str.splitlines()` so U+001F is included; an exhaustive Unicode test checks
+the set. Frozen cases cover U+001F indentation, separators and trailing
+whitespace, tab/NBSP opening and closing margins, ASCII margins 0–3 and an
+extra-task regression after Foo. Retained examples are checked byte for byte.
+The brief's review decision at `2df5f12` exempts reports containing non-LF
+line breaks from legacy equality; CRLF remains an ending. Release and loop
+instructions state the exception. Four frozen cases show the decided outcomes,
+including a bare CR at EOF, which reaches preflight intact. The 169,926-byte
+fixture records completion separately from the completed-task request prefix.
+Completed, nonexempt filings require exact counts and digests. The line-rule
+audit and its remaining differences are recorded in the round-4 PR handoff.
 
 `prompts/judge.md` and `selftest.sh` are byte-for-byte copies, including
 their file modes. No Go test files are copied: fid's policy tests and

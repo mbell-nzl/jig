@@ -82,8 +82,9 @@ def print_pending(cwd):
             print(f"review-post-pending: {warning['summary']}; {warning['next_action']}", flush=True)
     return status
 # str.isspace(), excluding LF and every other str.splitlines() separator.
-# One set governs recognition, indentation, trimming and item comparison.
-FORMATTING_WHITESPACE = " \t\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000"
+# Used for headings, bullets, item indentation, trimming and comparison.
+# Fence margins retain v0.1.0's separate 0–3 ASCII-space rule.
+FORMATTING_WHITESPACE = "".join(c for c in map(chr, range(0x110000)) if c.isspace() and c.splitlines() == [c])
 FORMATTING = "[" + re.escape(FORMATTING_WHITESPACE) + "]"
 
 def leftover_bullet(line, first=False):
@@ -103,7 +104,7 @@ def leftover_section(report):
     # examples elsewhere in a report cannot declare a section.
     lines, start, fence = report_lines(report), None, None
     # Remove just the physical ending for parsing; keep source bytes in lines.
-    content = [line.removesuffix("\n").removesuffix("\r") for line in lines]
+    content = [line.removesuffix("\r\n").removesuffix("\n") for line in lines]
     spans, unfenced = [], set()
     active, first = False, True
     for i, line in enumerate(content):
@@ -112,9 +113,9 @@ def leftover_section(report):
         if not fence and start is not None and active and bool(line) and line[0] in FORMATTING_WHITESPACE:
             unfenced.add(i)
             continue
-        marker = re.match("^" + FORMATTING + r"{0,3}(`{3,}|~{3,})", line)
+        marker = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
         if fence:
-            if re.fullmatch(FORMATTING + "{0,3}" + re.escape(fence[0]) + "{" + str(len(fence)) + ",}" + FORMATTING + "*", line): fence = None
+            if re.fullmatch(r" {0,3}" + re.escape(fence[0]) + "{" + str(len(fence)) + ",}" + FORMATTING + "*", line): fence = None
             continue
         # An inline span such as ```see code``` is not an opening fence.
         if marker and marker[1][0] == "`" and "`" in line[marker.end():]: marker = None
