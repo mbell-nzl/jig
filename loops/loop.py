@@ -117,15 +117,13 @@ def leftover_section(report):
         if fence:
             if re.fullmatch(r" {0,3}" + re.escape(fence[0]) + "{" + str(len(fence)) + ",}" + FORMATTING + "*", line): fence = None
             continue
-        # An inline span such as ```see code``` is not an opening fence.
-        if marker and marker[1][0] == "`" and "`" in line[marker.end():]: marker = None
         if marker:
             fence = marker[1]
             active = False
             first = False
             continue
         unfenced.add(i)
-        heading = re.match(r"^(#{1,2})" + FORMATTING + r"+(.+?)" + FORMATTING + "*#*" + FORMATTING + "*$", line)
+        heading = re.match(r"^(#{1,2})" + FORMATTING + r"+(.+)$", line)
         if not heading:
             if start is not None and line.strip(FORMATTING_WHITESPACE):
                 bullet = leftover_bullet(line, first)
@@ -135,7 +133,10 @@ def leftover_section(report):
         if start is not None:
             spans.append((start, i))
             start = None
-        if heading[1] == "##" and heading[2].strip(FORMATTING_WHITESPACE).lower() == "left over":
+        # Trim the suffix separately; overlapping regex repetitions backtrack
+        # on long internal whitespace. Keep v0.1.0's closing-hash rule.
+        heading_text = heading[2].rstrip(FORMATTING_WHITESPACE).rstrip("#").strip(FORMATTING_WHITESPACE)
+        if heading[1] == "##" and heading_text.lower() == "left over":
             start = i + 1
         active, first = False, True
     if start is not None: spans.append((start, len(lines)))

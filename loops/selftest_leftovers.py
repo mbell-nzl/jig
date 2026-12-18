@@ -7,6 +7,7 @@ from pathlib import Path
 import random
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -141,6 +142,22 @@ class LeftoversTest(unittest.TestCase):
             with self.subTest(section=section):
                 report = "Report\n\n" + section + "\n## Rollback\nRevert.\n"
                 self.assertEqual(loop.leftover_section(report)[1], expected)
+
+    def test_long_heading_whitespace_is_fast(self):
+        # Bound the child too, so a backtracking regression cannot hang checks.
+        code = '''import loop, time
+started = time.perf_counter()
+for heading in ("## A" + " " * 100000 + "B", "## A" + " " * 100000,
+                "##" + " " * 100000):
+    report = heading + "\\n## Left over\\n- Real\\n"
+    assert loop.leftover_section(report)[1] == ["Real"]
+print(time.perf_counter() - started)
+'''
+        result = subprocess.run([sys.executable, "-c", code], cwd=Path(loop.__file__).parent,
+                                capture_output=True, text=True, check=True, timeout=2)
+        elapsed = float(result.stdout)
+        self.assertLess(elapsed, 0.5)
+        print(f"100,000-space headings: {elapsed:.4f}s")
 
     def test_report_prose_is_kept_while_bullets_are_filed(self):
         cases = (

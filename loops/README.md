@@ -140,7 +140,8 @@ A run proceeds as follows:
    After a bullet, any indented line is detail, including a fence; only an
    unindented nonblank line ends the item. Outside that detail, a backtick or
    tilde fence at zero to three ASCII spaces starts an example kept whole
-   as prose.
+   as prose. As in v0.1.0, later backticks on that opening line do not
+   prevent it from opening a fence, even when they form a matched span.
    Keep other lines, including prose and empty bullets, unchanged and in order
    after the filed items in each section. Drop a bare `None` or `None.` line
    only outside fenced blocks in a section that files tasks. A section that

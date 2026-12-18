@@ -9,7 +9,7 @@
 | jig: `AGENTS.md`, `docs/plan/v0.1.0.md`, `docs/briefs/loop.md`, `skills/build/`, `agents/reviewer/AGENT.md` and `docs/briefs/install.md` | `7f7ba3e310dd8c89e35869776b1321dda56bee4b` | MIT, Mark Bell; build's sources retain their own notices | Scope, shared builder habits, installed paths and the reviewer/profile interface. The merged build PR's prompt-line map guided the cuts; no external testing prose was copied into the loop. |
 | jig: `docs/briefs/kauri-fixes.md`, recording kauri's Phase 0R report and Mark's decisions of 2026-12-18 | `eed61de1c8c48f850e3dd8df839f936535a8f621` | MIT; jig's root `LICENSE` | v0.1.1: report wording must never block the loop. File recognised tasks and keep everything else visible. |
 | fid CLI: `issue create --help`, `issue ac add --help` and isolated input refusals; `internal/validation/text.go` and `internal/issues/ac.go` | CLI revision `7173ff27d582` (unmodified); source `052c12e54cf73ef8f7842572d60045a4eb752677` | MIT; fid's root `LICENSE` | Fix round 1: observed 512-byte titles, 4096-byte criteria and ASCII-control refusals in disposable repositories, including UTF-8 boundaries. The clean source files confirm the character domain. Wrote a Python preflight; copied no Go implementation. |
-| jig v0.1.0: `loops/loop.py` | `6ae2ef98d9f4e2851b9f12c1960043a22f46f64f` | MIT; jig's root `LICENSE` | Fix rounds 3–4: captured requests into `selftest_leftovers_v010.json` using the unmodified parser and filer with a fid-domain stub. Seventeen named compatible cases and four decided line-break exceptions keep full requests. The unchanged 883 accepted generated reports record completion, exemption, request counts and SHA-256 digests: 876 completed reports require exact requests; seven interrupted filings compare completed-task prefixes. No legacy code runs in the shipped test. |
+| jig v0.1.0: `loops/loop.py` | `6ae2ef98d9f4e2851b9f12c1960043a22f46f64f` | MIT; jig's root `LICENSE` | Fix rounds 3–5: captured requests into `selftest_leftovers_v010.json` using the unmodified parser and filer with a fid-domain stub. Twenty-six named compatible cases and four decided line-break exceptions keep full requests. The unchanged 883 accepted generated reports record completion, exemption, request counts and SHA-256 digests: 876 completed reports require exact requests; seven interrupted filings compare completed-task prefixes. No legacy code runs in the shipped test. |
 
 fid's source checkout is `/home/mark/projects/fid`. The source paths above
 were clean when read on 2026-12-14. Its loop's last changing commit was
@@ -39,7 +39,8 @@ also includes the later kit decisions.
 
 Fix round 1, from Astra's reconciled review supplied on 2026-12-18:
 restore v0.1.0's initial indentation normalisation; retain fenced None lines
-and distinguish inline spans from fences; validate titles and criteria
+and keep indented inline spans in item detail (final rule in round 5 below);
+validate titles and criteria
 before task creation and keep rejected items with their original bytes.
 The regressions freeze main's six create/criterion/link requests and seed
 each interrupted journal prefix before resuming with the new filer.
@@ -90,6 +91,19 @@ including a bare CR at EOF, which reaches preflight intact. The 169,926-byte
 fixture records completion separately from the completed-task request prefix.
 Completed, nonexempt filings require exact counts and digests. The line-rule
 audit and its remaining differences are recorded in the round-4 PR handoff.
+
+Fix round 5, from Astra's reconciled review of `a804111`, supplied on
+2026-12-18: remove the global inline-backtick exception. Outside active item
+detail, fence recognition follows v0.1.0 even when a later backtick or
+matched span appears on the opening line. The active-item rule retains
+round 1's indented inline-span regression. Two new frozen cases keep exact
+legacy requests and example bytes. Match heading markers and text first,
+then trim trailing formatting whitespace and closing hashes in plain code
+to avoid excessive backtracking. Seven frozen heading cases preserve
+trailing hashes, trailing and internal whitespace, and section boundaries;
+a child process bounds the 100,000-space regression and requires parsing
+in under half a second. The 181,774-byte fixture adds these nine named cases
+without changing any earlier entry or generated expectation.
 
 `prompts/judge.md` and `selftest.sh` are byte-for-byte copies, including
 their file modes. No Go test files are copied: fid's policy tests and
