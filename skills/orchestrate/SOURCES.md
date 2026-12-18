@@ -11,6 +11,8 @@
 | 5 | pstack (Lauren Tan, in `cursor/plugins`): `pstack/skills/show-me-your-work/SKILL.md` | `c6a1d764ee9eb0308ee099e17c04e566c76128b9` | MIT, Lauren Tan (`pstack/LICENSE`); notice below |
 | 6 | `obra/superpowers`: `skills/subagent-driven-development/SKILL.md` and its `references/` (`resuming.md`, `fix-loop.md`, `handling-reports.md`) | `522986dabe61efd8bee711a6ffe30df679cf6195` | MIT, Jesse Vincent; notice below |
 | 7 | jig: `README.md` and `docs/briefs/consistency.md` | `dab44bcacac37eb0083b43a16b041c1969c3c426` | MIT (jig's root `LICENSE`) |
+| 8 | jig: `docs/briefs/kauri-fixes.md`, recording kauri's Phase 0R report and Mark's decisions of 2026-12-18 | `eed61de1c8c48f850e3dd8df839f936535a8f621` | MIT; jig's root `LICENSE` |
+| 9 | fid: `docs/reset/2026-10-31-reset-decisions.md`, Work model and item 8 of What `done` requires | `b9d41d8963af28724a5c1cd00a3ca214e67b4502` | MIT; fid's root `LICENSE` |
 
 Sources 4 to 6 are the documented checkouts under
 `/home/mark/projects/external`, and fid is at `/home/mark/projects/fid`;
@@ -26,6 +28,22 @@ changed to the scratch test's identities. The hand-off keeps fid's shape,
 with no invented `handoff.lane`; the gate reads `issue.lane`.
 
 ## What was taken, changed and why
+
+Read sources 8 and 9 on 2026-12-18; the cited fid file was clean. For
+v0.1.1, source 8 supersedes the blanket review and lane-change wording
+below: fid schedules Routine's test-adequacy review only when tests change,
+Standard's code review and Assured's separate review. Step 4's fresh reviews
+are for work outside the loop; its reconciliation still applies to loop
+findings. The description now asks for required reviews. Docs-only tasks
+that change project behaviour get a higher lane at filing, via plan-work;
+only lane reductions remain reserved to the person. This follows Mark's
+decision instead of arranging extra reviews by hand.
+
+Fix round 1, from Astra's reconciled review supplied on 2026-12-18:
+the orchestration-doc template and delegation guard now agree that a
+filing-time lane raise follows the project's rules without a person's
+delegation. Lane reductions, risk changes, approvals, waivers and check
+changes remain with the person.
 
 | Part | From | Taken and changed |
 |---|---|---|
@@ -137,9 +155,11 @@ It belongs in Mark's **orchestration doc**, under Sessions.
   one mutation per guard in a scratch copy showed the tests fail when a guard
   is removed; `fid-judge.sh` read a revealed judge round from fid's ledger.
   The item's PR shows the orchestration doc the skill would start for kauri.
-- No real project task yet. Record the first orchestration session it
-  shapes (for example, kauri's first epic), as decision 9 of source 2
-  requires before rollout beyond kauri.
+- 2026-12-18: kauri's first Phase 0R task exposed an orchestrator arranging
+  reviews by hand for Routine work because its AGENTS.md predated fid's
+  lanes. Source 8 records that report; v0.1.1 clarifies the loop's review
+  ownership and the filing-time lane raise. The fix's live use follows
+  kauri's upgrade.
 
 ## Notice
 

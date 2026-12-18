@@ -62,7 +62,8 @@ Write the PR description with what changed and why, `What to read first:`,
 the risk level, each command and its last output line, and decisions and
 deviations. Report only evidence observed in this session; report failures
 as failures, and say which checks could not run and why. Use a `Left over`
-section with one bullet per discovered task, or `None.`.
+section as the report's last section, with one bullet per discovered task,
+or `None.`.
 
 Leave merging, pushing to `main` and force-pushing to the person.
 

@@ -31,7 +31,9 @@ merges.
 ## Who decides
 
 <Person> approves each epic and merges high-risk work. Approvals, waivers,
-lane or risk changes and check changes are never delegated.
+lane reductions, risk changes and check changes stay with <person>.
+When filing a task, the orchestrator raises its lane under the project's
+rules; this follows those rules without a delegation from <person>.
 
 ## Delegations
 

@@ -12,6 +12,8 @@
 | 6 | Lauren Tan, pstack in `cursor/plugins`: `pstack/skills/principle-{sequence-verifiable-units,migrate-callers-then-delete-legacy-apis}/SKILL.md` | `c6a1d764ee9eb0308ee099e17c04e566c76128b9` | MIT, Lauren Tan; `pstack/LICENSE`, notice below |
 | 7 | V1: `project-docs/skills/{task-pack,validation-contract}/SKILL.md` | `8fdd7d22c80ec508646ce53d0fae112f5b9216a2` | MIT; V1's `LICENSE`; these skills have no separate notice in `THIRD_PARTY_NOTICES.md` |
 | 8 | Orchestrator's `file-pretrial-epics.sh`, the local filing example named in the brief | Unversioned; SHA-256 `8465ce48d512f3ff7345e6c307e9e3cc88dfa0b8ed9dc4ef7a5d23b32a2470de` | No licence stated; consulted only, no script text or code copied |
+| 9 | jig: `docs/briefs/kauri-fixes.md`, recording kauri's Phase 0R report and Mark's decisions of 2026-12-18 | `eed61de1c8c48f850e3dd8df839f936535a8f621` | MIT; jig's root `LICENSE` |
+| 10 | fid: `docs/reset/2026-10-31-reset-decisions.md`, Work model and item 8 of What `done` requires | `b9d41d8963af28724a5c1cd00a3ca214e67b4502` | MIT; fid's root `LICENSE` |
 
 Read on 2026-12-14. `external/` means the documented checkout at
 `/home/mark/projects/external`: `mattpocock-skills`, `osmani-agent-skills`,
@@ -31,6 +33,7 @@ identifies the bytes read; it has no source commit to report.
 | Verifiable sequence and renames | 3 (`to-tickets`), 6 | Kept independently checked units and staged wide renames: add the new form, migrate callers, delete the old form after migration. The brief's staged sequence takes precedence over pstack's coordinated single-wave emphasis. Dropped upstream's integration-branch exception so each planned slice can pass the project's checks. |
 | Task handoff and validations | 2, 7 | Kept risk justified by paths, read-first lists, explicit design, criteria, behaviour-to-test mappings and bounded scope. Kept observable epic assertions, both sides of conditions, a checker, pass result and retained evidence. Replaced V1's phase contracts, mandatory task packs and fixed template paths with epic validations and selective briefs; `build` owns test quality. Docs promises use document checks or comparison recipes. |
 | Filing with fid | 2, 8 | Learned the epic/task/criterion filing order, lane and sequence fields, spec links, returned IDs and retry keys from the local example. Wrote guidance from fid's documented commands and confirmed current flags using `--help`; copied no script implementation. Added epic validations and handed approval to the person. Human verifiers use project-relative recipes; lane floors and named check verifiers use the committed default-branch policy. Included Assured check-definition paths and Standard unmatched ordinary paths from the config spec. |
+| Docs-only lanes (v0.1.1) | 9, 10, read 2026-12-18; the fid file was clean; clarified by Astra's reconciled fix-round review supplied the same day | A docs-only task with a configured Routine floor gets no code review. Raise it to Standard at filing when specs, security or quality rules, or runbooks change what the project does, so fid schedules a review against the brief. A higher floor stands. Mark permits raising a lane; only the person lowers it. This addresses kauri's extra reviews around the loop while preserving higher path floors. |
 
 Author tooling: used the installed `skill-creator` guidance for progressive
 disclosure and its frontmatter validator. It supplied no redistributed
@@ -44,6 +47,9 @@ template or script. No dependency or executable helper is added here.
 - No real project task yet. Record the first kauri planning task, its epic
   brief, the validations it led to and what it showed before rollout beyond
   kauri, as the skills review's decision 9 requires.
+- 2026-12-18: source 9 records kauri's Routine-review friction that led to
+  this lane guidance. This is evidence for the change, not a live trial of
+  the revised planning skill.
 
 ## Notices
 

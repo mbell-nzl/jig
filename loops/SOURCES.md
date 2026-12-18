@@ -7,6 +7,9 @@
 | fid: `loops/loop.py`, `loops/prompts/`, `loops/README.md`, `loops/selftest.py`, `loops/selftest_stubs.py`, `loops/selftest_leftovers.py`, `loops/selftest.sh` | `226f8f495b818038d9528c1e3423fde2f4fb74e0` | MIT, Mark Bell; checked fid's root `LICENSE` | Copied the loop, all three prompts, README and standalone tests, then made the changes below. |
 | fid: `docs/specs/LOOP_CONTRACT.md` and D2 in `docs/reset/2026-10-31-reset-decisions.md` | `226f8f495b818038d9528c1e3423fde2f4fb74e0` | MIT, Mark Bell | fid owns the contract; jig ships one default loop. Copied the exact fenced JSON declaration into `contract.json`. |
 | jig: `AGENTS.md`, `docs/plan/v0.1.0.md`, `docs/briefs/loop.md`, `skills/build/`, `agents/reviewer/AGENT.md` and `docs/briefs/install.md` | `7f7ba3e310dd8c89e35869776b1321dda56bee4b` | MIT, Mark Bell; build's sources retain their own notices | Scope, shared builder habits, installed paths and the reviewer/profile interface. The merged build PR's prompt-line map guided the cuts; no external testing prose was copied into the loop. |
+| jig: `docs/briefs/kauri-fixes.md`, recording kauri's Phase 0R report and Mark's decisions of 2026-12-18 | `eed61de1c8c48f850e3dd8df839f936535a8f621` | MIT; jig's root `LICENSE` | v0.1.1: report wording must never block the loop. File recognised tasks and keep everything else visible. |
+| fid CLI: `issue create --help`, `issue ac add --help` and isolated input refusals; `internal/validation/text.go` and `internal/issues/ac.go` | CLI revision `7173ff27d582` (unmodified); source `052c12e54cf73ef8f7842572d60045a4eb752677` | MIT; fid's root `LICENSE` | Fix round 1: observed 512-byte titles, 4096-byte criteria and ASCII-control refusals in disposable repositories, including UTF-8 boundaries. The clean source files confirm the character domain. Wrote a Python preflight; copied no Go implementation. |
+| jig v0.1.0: `loops/loop.py` | `6ae2ef98d9f4e2851b9f12c1960043a22f46f64f` | MIT; jig's root `LICENSE` | Fix rounds 3–5: captured requests into `selftest_leftovers_v010.json` using the unmodified parser and filer with a fid-domain stub. Twenty-six named compatible cases and four decided line-break exceptions keep full requests. The unchanged 883 accepted generated reports record completion, exemption, request counts and SHA-256 digests: 876 completed reports require exact requests; seven interrupted filings compare completed-task prefixes. No legacy code runs in the shipped test. |
 
 fid's source checkout is `/home/mark/projects/fid`. The source paths above
 were clean when read on 2026-12-14. Its loop's last changing commit was
@@ -31,21 +34,98 @@ also includes the later kit decisions.
 | `contract.json` | Add the exact fid-owned JSON block, without changing or extending the contract. |
 | `.gitignore` | Ignore Python's generated `__pycache__/` so direct self-test runs leave no untracked bytecode. |
 | `SOURCES.md` | Add provenance, this difference list and the MIT notice so copies retain their source and licence. |
+| `loop.py`, `selftest_leftovers.py`, `README.md` (v0.1.1) | From kauri's report and Mark's 2026-12-18 decisions: handle every real Left over section in place, file and deduplicate bullets, keep other text in order after task references, and log retained text once. Keep taskless sections unchanged; drop bare None markers only in sections with tasks. Preserve retry keys and configuration refusals. Replace format-refusal tests with pass-through and mixed-report regressions, including unchanged retry calls. This is the reference for fid's later copy. |
+| `prompts/builder.md` (v0.1.1) | From the same report and decisions: make Left over the last report section, with nothing following it, while retaining the filing instructions. |
+
+Fix round 1, from Astra's reconciled review supplied on 2026-12-18:
+restore v0.1.0's initial indentation normalisation; retain fenced None lines
+and keep indented inline spans in item detail (final rule in round 5 below);
+validate titles and criteria
+before task creation and keep rejected items with their original bytes.
+The regressions freeze main's six create/criterion/link requests and seed
+each interrupted journal prefix before resuming with the new filer.
+Tab, NUL, DEL, UTF-8 byte boundaries, mixed retained/filed items and
+operational write failures have separate coverage. `selftest.py` is
+unchanged; its intermittent caller-snapshot race predates this work.
+
+Fix round 2, from Astra's reconciled review of `939cdd4`, supplied on
+2026-12-18: split report lines, titles and folded criteria on LF only, so
+other line-break controls reach preflight with the whole item. Use
+v0.1.0's minimum continuation indent (any space or tab) instead of a
+CommonMark list model: an indented fence after a bullet is detail and
+cannot hide a later bullet. Only fences outside that detail protect example
+blocks, which stay whole as prose. Named regressions cover both reported
+failures. A deterministic standard-library generator (seed 20261218) checks
+3,000 reports for line retention, safe fid fields and exact request/retry-key
+compatibility with main's parser and filer loaded through `git show`.
+The generator also checks complete margin examples at indents zero to
+three and exact retained bytes for unique payload lines. No dependency or
+external implementation was added. Round 3 replaces the runtime main lookup
+described above with the frozen fixture.
+
+Fix round 3, from Astra's reconciled review of `7d169fd`, supplied on
+2026-12-18: share one formatting-whitespace set (Python `str.isspace()` minus
+all `str.splitlines()` breaks) across recognition, indentation, trimming and
+deduplication. Remove only LF and one trailing CR as the physical ending;
+embedded line-break characters remain until preflight. Named regressions
+cover Unicode separators, initial and detail indentation, trailing spaces,
+deduplication and line breaks at the start, middle and end of fields. ASCII
+controls retain the complete rejected item and log it; NEL, LS and PS remain
+unchanged in supported fid fields. The generated corpus includes Unicode
+spaces and all non-LF line breaks, using only seeded `randrange` and `choice`.
+Its corpus digest pins the inputs. The shipped 84,271-byte fixture freezes
+v0.1.0's expected requests independently of the consuming repository and
+Python runtime; upgrade instructions include copying it with the loop.
+
+Fix round 4, from Astra's reconciled review of `e987bdd`, supplied on
+2026-12-18: restore v0.1.0's 0–3 ASCII-space fence margin for both opening
+and closing fences. Compute formatting whitespace from `str.isspace()` and
+`str.splitlines()` so U+001F is included; an exhaustive Unicode test checks
+the set. Frozen cases cover U+001F indentation, separators and trailing
+whitespace, tab/NBSP opening and closing margins, ASCII margins 0–3 and an
+extra-task regression after Foo. Retained examples are checked byte for byte.
+The brief's review decision at `2df5f12` exempts reports containing non-LF
+line breaks from legacy equality; CRLF remains an ending. Release and loop
+instructions state the exception. Four frozen cases show the decided outcomes,
+including a bare CR at EOF, which reaches preflight intact. The 169,926-byte
+fixture records completion separately from the completed-task request prefix.
+Completed, nonexempt filings require exact counts and digests. The line-rule
+audit and its remaining differences are recorded in the round-4 PR handoff.
+
+Fix round 5, from Astra's reconciled review of `a804111`, supplied on
+2026-12-18: remove the global inline-backtick exception. Outside active item
+detail, fence recognition follows v0.1.0 even when a later backtick or
+matched span appears on the opening line. The active-item rule retains
+round 1's indented inline-span regression. Two new frozen cases keep exact
+legacy requests and example bytes. Match heading markers and text first,
+then trim trailing formatting whitespace and closing hashes in plain code
+to avoid excessive backtracking. Seven frozen heading cases preserve
+trailing hashes, trailing and internal whitespace, and section boundaries;
+a child process bounds the 100,000-space regression and requires parsing
+in under half a second. The 181,774-byte fixture adds these nine named cases
+without changing any earlier entry or generated expectation.
+
+Fix round 6, from Astra's reconciled review of `000fcd9`, supplied on
+2026-12-18: run the timed parser call outside a bare assertion and raise
+explicitly on unexpected items, so `PYTHONOPTIMIZE=1` cannot skip the work.
 
 `prompts/judge.md` and `selftest.sh` are byte-for-byte copies, including
 their file modes. No Go test files are copied: fid's policy tests and
 integration journeys stay in fid. Role/model defaults, one reviewer command
 for both streams, and fid calls are retained. Runtime differences are the
 contract-file wiring, repository/backlog settings, generic branch/PR names
-and the post-join renewal guard above. No dependency was added.
+and the post-join renewal guard above, plus v0.1.1's tolerant report filing.
+No dependency was added.
 
 ## Use
 
 - fid's README records prior loop runs; those are source history, not new
   jig trials.
-- No real project task has run through jig's copy yet. This promotion is
-  verified with isolated self-tests; the PR records the commands and
-  results. Record the first real project use here when it happens.
+- 2026-12-18: kauri's first Phase 0R task exposed two fix-round reports
+  with prose after `None.` that parked the loop before publishing. The
+  brief records the report and kauri's private wrapper workaround. This
+  release adds isolated regressions for that failure; kauri's upgrade and
+  removal of the workaround follow after the tag.
 
 ## Notice
 

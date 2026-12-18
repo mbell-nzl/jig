@@ -136,10 +136,34 @@ A run proceeds as follows:
    backlog epic before publishing. Use one top-level bullet per task, with a
    title on its first line and indented continuation lines for details; `None.`
    means no work. Numbered top-level items are also accepted. An absent section
-   is treated as empty for older reports. Other prose or repeated sections stop
-   the loop before any filing. Each task is created as the agent builder, at
-   Standard, with the complete item as criterion 1 (continuation lines folded
-   to spaces for fid's single-line `--text`) and a `discovered_from` link to the
+   is treated as empty for older reports. Handle repeated sections in place.
+   After a bullet, any indented line is detail, including a fence; only an
+   unindented nonblank line ends the item. Outside that detail, a backtick or
+   tilde fence at zero to three ASCII spaces starts an example kept whole
+   as prose. As in v0.1.0, later backticks on that opening line do not
+   prevent it from opening a fence, even when they form a matched span.
+   Keep other lines, including prose and empty bullets, unchanged and in order
+   after the filed items in each section. Drop a bare `None` or `None.` line
+   only outside fenced blocks in a section that files tasks. A section that
+   files no tasks stays exactly as written. Before creating a task, check its
+   title and folded criterion against fid's text limits: 512 and 4096 UTF-8
+   bytes respectively, with no embedded ASCII control characters. Keep an
+   item that fails either check unchanged with the other retained text, and
+   continue filing the remaining items. Only LF separates physical lines;
+   a CR immediately before LF is part of the line ending. Formatting whitespace
+   follows Python's `str.isspace()` except for the characters `str.splitlines()`
+   treats as line breaks. Use it for separators, indentation and trimming,
+   preserving v0.1.0's item text and retry keys for Unicode spaces. Other
+   characters stay in the item through preflight. Retained lines keep their
+   original bytes, including CRLF. Reports containing a non-LF line-break
+   character (bare CR, VT, FF, `\x1c`–`\x1e`, NEL, U+2028 or U+2029) are exempt
+   from v0.1.0 compatibility: LF-only splitting can change their tasks,
+   criteria and retry keys. Every other report v0.1.0 filed gives exactly
+   the same requests. This difference matters to a filing interrupted by the
+   upgrade itself. Log one line when text is kept;
+   report wording never stops the loop. Each task is created as the agent
+   builder, at Standard, with the complete item as criterion 1 (continuation
+   lines folded to spaces for fid's single-line `--text`) and a `discovered_from` link to the
    source. The tasks wait for a person's acceptance; the loop never accepts them.
    The backlog must allow tasks without a sequence. Malformed configuration or
    a refused write stops the loop through its usual interruption handling.
@@ -150,6 +174,13 @@ A run proceeds as follows:
    key refuse. The original `report.md` is retained; `pr-body.md` lists each
    discovered task ID alongside its item. Both PR creation and updates use it.
    Orchestrators no longer file builder leftovers by hand.
+   The loop ships `selftest_leftovers_v010.json` beside its self-tests: frozen
+   v0.1.0 requests from jig commit `6ae2ef9`, with full named cases and
+   completion flags and per-report digests for the generated corpus. Completed
+   reports require exact requests; only interrupted filings use a completed-task
+   prefix. Non-LF line-break exceptions have separate frozen cases.
+   Copy the fixture when updating an owned loop; compatibility checks need no
+   jig history or `main` branch.
    Push to origin, open
    a draft PR with the report as its body (or reuse the branch's open PR),
    and hand off. A new PR's title uses the oldest `feat` commit subject in
