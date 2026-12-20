@@ -1235,7 +1235,7 @@ sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("real_loop", os.environ["ORCH_LOOP_SOURCE"])
 loop = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(loop)
-loop.next_work = lambda *a, **k: {"kind": "review", "task": {"id": "TASK-1"}, "hold": {"id": "HLD-1"}, "review": {"handoff": {"head": loop.run(os.getcwd(), "git", "rev-parse", "HEAD")}}}
+loop.next_work = lambda *a, **k: {"kind": "review", "task": {"id": "TASK-1"}, "hold": {"id": "HLD-1"}, "review": {"stream": "primary", "handoff": {"id": "HOF-1", "head": loop.run(os.getcwd(), "git", "rev-parse", "HEAD")}}}
 loop.done = lambda *a: None
 def stop_after_checkout(*args):
     assert not any(name.startswith("GIT_") for name in os.environ), "loop inherited git settings"
