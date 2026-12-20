@@ -10,9 +10,15 @@
 | jig: `docs/briefs/kauri-fixes.md`, recording kauri's Phase 0R report and Mark's decisions of 2026-12-18 | `eed61de1c8c48f850e3dd8df839f936535a8f621` | MIT; jig's root `LICENSE` | v0.1.1: report wording must never block the loop. File recognised tasks and keep everything else visible. |
 | fid CLI: `issue create --help`, `issue ac add --help` and isolated input refusals; `internal/validation/text.go` and `internal/issues/ac.go` | CLI revision `7173ff27d582` (unmodified); source `052c12e54cf73ef8f7842572d60045a4eb752677` | MIT; fid's root `LICENSE` | Fix round 1: observed 512-byte titles, 4096-byte criteria and ASCII-control refusals in disposable repositories, including UTF-8 boundaries. The clean source files confirm the character domain. Wrote a Python preflight; copied no Go implementation. |
 | jig v0.1.0: `loops/loop.py` | `6ae2ef98d9f4e2851b9f12c1960043a22f46f64f` | MIT; jig's root `LICENSE` | Fix rounds 3–5: captured requests into `selftest_leftovers_v010.json` using the unmodified parser and filer with a fid-domain stub. Twenty-six named compatible cases and four decided line-break exceptions keep full requests. The unchanged 883 accepted generated reports record completion, exemption, request counts and SHA-256 digests: 876 completed reports require exact requests; seven interrupted filings compare completed-task prefixes. No legacy code runs in the shipped test. |
+| jig: `docs/briefs/review-models.md` | `91aa224` | MIT; jig's root `LICENSE` | v0.1.2: four independent separate-reviewer settings, startup validation and claim identity checks. This is the reference for fid's later copy. |
+| fid: `internal/doneeval/reviews.go`, `internal/reviewrecord/admission.go`, `internal/next/review.go`, `internal/next/order.go` and `internal/next/next.go` | `24ddab08d9d8a0dfa3540418c372ce338f48b364` | MIT; fid's root `LICENSE` | Read on 2026-12-20: one due stream per task; separate sessions may share an actor; a live review claim is reused for its actor and makes the worktree wait for other actors. Used these rules for routing and restart tests; copied no Go code. |
+| fid: `internal/next/review.go`, `internal/next/next.go`, `internal/usagerecord/parse.go` and `internal/usagerecord/parse_test.go` | `24ddab08d9d8a0dfa3540418c372ce338f48b364` | MIT; fid's root `LICENSE` | Fix round 1: reused review holds return their original model; check it before running. Claude result usage requires both cache counters; corrected the process fixture. Copied no Go code. |
+| fid: `docs/specs/LOOP_CONTRACT.md` and `internal/next/review.go` | `c694092b5f0d01fc8c7eebe1c2e1221065d3e730` | MIT; fid's root `LICENSE` | Fix round 2: the contract declares `hold.id`, not `hold.model`; check a reported model but preserve ID-only replies. A live judge claim also retains its original model; seeded that case in the process tests. Copied no Go code. |
+| fid: `cmd/fid/review_input.go` and `internal/reviewrecord/record.go`; jig: `docs/briefs/kauri-fixes.md` | fid `c694092b5f0d01fc8c7eebe1c2e1221065d3e730`; jig `eed61de1c8c48f850e3dd8df839f936535a8f621` | MIT; each project's root `LICENSE` | Fix round 3: fid accepts an omitted reviewer model; Mark's rule keeps report wording from blocking the loop. Set the known actor and model before recording and log replacements. Read fid's judge input requirements to correct the fixture and test preservation of its verdict and reasons. Copied no Go code. |
+| fid: `internal/cli/input_validate.go`; Astra's reconciled round-4 findings on `58ff2f0` | fid `c694092b5f0d01fc8c7eebe1c2e1221065d3e730` | MIT; fid's root `LICENSE` | Fix round 4: preserve fid's refusal of duplicate keys at any depth before normalising review JSON. Use compact UTF-8 for its 1,048,576-byte input limit. Keep the original agent output and pass a separate input file to fid. Process regressions cover duplicates, the byte boundary and retained files after refusal. Copied no Go code. |
 
-fid's source checkout is `/home/mark/projects/fid`. The source paths above
-were clean when read on 2026-12-14. Its loop's last changing commit was
+fid's source checkout is `/home/mark/projects/fid`. The original copied
+source paths were clean when read on 2026-12-14. Its loop's last changing commit was
 `f3baef41768d07bbb01942662bc9203883232a95`; the source revision in the table
 also includes the later kit decisions.
 
@@ -111,11 +117,37 @@ explicitly on unexpected items, so `PYTHONOPTIMIZE=1` cannot skip the work.
 
 `prompts/judge.md` and `selftest.sh` are byte-for-byte copies, including
 their file modes. No Go test files are copied: fid's policy tests and
-integration journeys stay in fid. Role/model defaults, one reviewer command
-for both streams, and fid calls are retained. Runtime differences are the
-contract-file wiring, repository/backlog settings, generic branch/PR names
+integration journeys stay in fid. Role/model defaults and fid calls are
+retained. Runtime differences are the contract-file wiring,
+repository/backlog settings, generic branch/PR names
 and the post-join renewal guard above, plus v0.1.1's tolerant report filing.
 No dependency was added.
+
+v0.1.2 adds independent actor, model, command and usage settings for the
+separate reviewer, each defaulting to the primary reviewer's setting. The
+reviewer still peeks first; a separate stream selects the separate settings
+for claiming and running. When a live separate hold makes the reviewer peek
+wait, an extra peek as the separate actor recovers it. A restart reuses the
+hold and runs a fresh session, as for a primary reviewer. Claimed review and
+judge work must match the peek's task, hand-off and stream before launch.
+While fid reports `hold.model`, it must also match the selected model before
+any heartbeat, launch or recording. ID-only claims continue without this
+check because the field is not yet declared in fid's loop contract. Before
+recording review or judge JSON, the loop sets the selected reviewer actor
+and model and logs missing or different values in one line. Other fields
+remain, apart from the existing removal of dispositions for closed findings.
+Duplicate keys at any depth stop decoding before any correction or recording.
+The original `review.json` stays unchanged; the corrected JSON is written as
+compact UTF-8 to `review-input.json` whether or not dispositions were dropped.
+Both files survive a recording refusal.
+A claim returning no work reconciles and
+exits cleanly. Startup refuses empty commands for every usage format, and
+Codex usage requires a standalone `--json` argument after the executable.
+The reviewer prompt and separate-context filter are unchanged. Process
+tests cover both streams, individual fallbacks, usage attribution, ID-only
+claims, held reviews and judges, missing and different output attribution, invalid
+settings and changed claims. The README documents the
+settings and an Astra/Sol example.
 
 ## Use
 
