@@ -250,10 +250,15 @@ def record_review(cwd, actor, model, task_id, path, stream, key):
         raise RuntimeError("review output stream differs from requested work")
     reviewer = review_input.get("reviewer")
     if not isinstance(reviewer, dict):
-        raise RuntimeError("review output must name the selected reviewer actor and model")
+        reviewer = {}
+    replacements = []
     for field, selected in (("actor", actor), ("model", model)):
         if reviewer.get(field) != selected:
-            raise RuntimeError(f"review output reviewer {field} {reviewer.get(field)!r} differs from selected {field} {selected!r}")
+            replacements.append(f"reviewer.{field} {reviewer.get(field)!r} -> {selected!r}")
+        reviewer[field] = selected
+    review_input["reviewer"] = reviewer
+    if replacements:
+        print("review attribution replaced: " + "; ".join(replacements), flush=True)
     if review_input.get("dispositions"):
         closed = {f["id"] for r in fid(cwd, "review", "list", task_id)["rounds"] for f in r["findings"] if not f["open"]}
         pending = []
@@ -264,7 +269,7 @@ def record_review(cwd, actor, model, task_id, path, stream, key):
                 pending.append(disposition)
         if len(pending) != len(review_input["dispositions"]):
             review_input["dispositions"] = pending
-            path.write_text(json.dumps(review_input))
+    path.write_text(json.dumps(review_input))
     return fid(cwd, "review", "record", task_id, "--input", str(path), "--actor", actor, "--idempotency-key", key)
 def verify_epics(cwd, actor, status):
     for item in status["needs_you"]:
@@ -298,7 +303,7 @@ def agent_settings(role):
     usage_format = os.getenv(prefix + "_USAGE", os.getenv(fallback + "_USAGE", "codex"))
     if usage_format not in ("codex", "claude", "none"):
         raise ValueError(f"invalid {role} usage format: {usage_format}")
-    if usage_format == "codex" and "--json" not in command:
+    if usage_format == "codex" and "--json" not in command[1:]:
         raise ValueError(f"{prefix}_COMMAND must include --json when {prefix}_USAGE=codex")
     return command, usage_format
 

@@ -288,15 +288,18 @@ export LOOP_SEPARATE_REVIEWER_ACTOR='agent:sol-separate-reviewer'
 The selected actor and model apply to the claim, agent session, heartbeats,
 review round and usage attribution. A claim that differs from the peek in
 task, hand-off or stream stops the loop before launching an agent.
-Before recording any review round, including a judge call, the loop checks
-that its JSON names the selected reviewer actor and model. A mismatch stops
-with an error before `review record`.
+Before recording any review round, including a judge call, the loop sets
+`reviewer.actor` and `reviewer.model` in its JSON to the selected values.
+If either was missing or different, one log line names the replacements.
+The round's other fields are kept, apart from dispositions of already closed
+findings, which are dropped as described above. The output stream must still
+match the requested work.
 
 Before any fid call, the loop validates the builder, reviewer, separate
 reviewer and judge settings. Every `LOOP_*_COMMAND` must name an executable,
 regardless of usage format. When a role's `LOOP_*_USAGE` is `codex` (the default), its
-`LOOP_*_COMMAND` must include a separate `--json` argument, including commands
-that invoke wrappers. A missing flag stops startup with both setting names
+`LOOP_*_COMMAND` must include a separate `--json` argument after the executable,
+including commands that invoke wrappers. A missing flag stops startup with both setting names
 and the required flag, before any work is claimed. The `claude` and `none`
 usage formats do not require this flag.
 

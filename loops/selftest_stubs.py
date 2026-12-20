@@ -9,10 +9,13 @@ ANSWER_SCENARIOS = ("answers-missing", "answers-invalid", "answer-refused", "ans
 DISPOSITION_SCENARIOS = ("review-mixed", "review-closed", "review-open", "review-empty", "review-omitted", "review-unknown")
 HEARTBEAT_SCENARIOS = ("heartbeat", "slow-heartbeat", "initial-heartbeat")
 JUDGE_SCENARIOS = ("judge", "judge-pr-failure", "judge-pr-invalid",
-                   "judge-swap-task", "judge-swap-handoff", "judge-swap-none", "judge-held")
+                   "judge-swap-task", "judge-swap-handoff", "judge-swap-none", "judge-held",
+                   "judge-wrong-actor", "judge-wrong-model", "judge-missing-actor", "judge-missing-model", "judge-missing-attribution")
 REVIEW_SCENARIOS = ("review-streams", "review-held-primary", "review-held-separate",
                     "review-swap-task", "review-swap-handoff", "review-swap-stream", "review-swap-to-primary", "review-swap-none",
-                    "review-wrong-primary-actor", "review-wrong-primary-model", "review-wrong-separate-actor", "review-wrong-separate-model")
+                    "review-wrong-primary-actor", "review-wrong-primary-model", "review-wrong-separate-actor", "review-wrong-separate-model",
+                    "review-missing-primary-actor", "review-missing-primary-model", "review-missing-primary-attribution",
+                    "review-missing-separate-actor", "review-missing-separate-model", "review-missing-separate-attribution")
 READY_TASKS = {
     "FID-in-merge": ("merge", "FID-epic", True),
     "FID-in-approval": ("approval", "FID-epic", True),
@@ -84,22 +87,42 @@ def stub(name):
             assert json.dumps(context) in prompt
             with (root / "calls").open("a") as log:
                 log.write(json.dumps(["review-launch", str(Path.cwd()), {**reviewer, "hold": os.environ["LOOP_HOLD"], "stream": stream, "args": args}]) + "\n")
-            if scenario.startswith("review-wrong-"):
+            if scenario.startswith("review-wrong-" + stream + "-"):
                 field = scenario.rsplit("-", 1)[1]
                 prefix = "LOOP_REVIEWER" if stream == "separate" else "LOOP_SEPARATE_REVIEWER"
                 reviewer[field] = os.environ[prefix + "_" + field.upper()]
-            Path(os.environ["LOOP_REVIEW"]).write_text(json.dumps({"reviewer": reviewer, "stream": stream,
-                "profiles": ["code"], "verdict": "APPROVE", "purpose": "Review streams", "verification": "Stub review", "findings": []}))
+            if scenario.startswith("review-missing-" + stream + "-"):
+                field = scenario.rsplit("-", 1)[1]
+                for missing in ("actor", "model") if field == "attribution" else (field,):
+                    del reviewer[missing]
+            review = {"reviewer": reviewer, "stream": stream, "profiles": ["code"], "verdict": "APPROVE",
+                      "purpose": "Review streams", "verification": "Stub review", "findings": []}
+            with (root / "calls").open("a") as log:
+                log.write(json.dumps(["agent-review", str(Path.cwd()), review]) + "\n")
+            Path(os.environ["LOOP_REVIEW"]).write_text(json.dumps(review))
             return
-        if scenario in ("judge", "judge-held"):
+        if scenario in JUDGE_SCENARIOS:
             context=json.loads(Path(os.environ["LOOP_CONTEXT"]).read_text())
             assert os.environ["LOOP_ACTOR"]=="agent:sol-judge"
             assert context["receipts"]["issue"]["id"]=="FID-123abc"
             assert context["pr"] == {**JUDGE_PR, "headRefOid": context["work"]["review"]["handoff"]["head"]}
             assert json.dumps(context) in sys.stdin.read(), "judge needs the PR snapshot in its prompt too"
             assert "judge sentinel" not in Path(os.environ["LOOP_CONTEXT"]).read_text()
-            reviewer = {"actor": os.environ["LOOP_ACTOR"], "model": os.environ["LOOP_MODEL"], "session_id": os.environ["LOOP_SESSION"]}
-            Path(os.environ["LOOP_REVIEW"]).write_text(json.dumps({"reviewer": reviewer, "stream":"judge","verdict":"HOLD"}))
+            reviewer = {"actor": os.environ["LOOP_ACTOR"], "model": os.environ["LOOP_MODEL"], "session_id": os.environ["LOOP_SESSION"], "effort": "xhigh"}
+            if scenario.startswith("judge-wrong-"):
+                field = scenario.rsplit("-", 1)[1]
+                reviewer[field] = "agent:wrong-judge" if field == "actor" else "openai/wrong-model"
+            if scenario.startswith("judge-missing-"):
+                field = scenario.rsplit("-", 1)[1]
+                for missing in ("actor", "model") if field == "attribution" else (field,):
+                    del reviewer[missing]
+            review = {"reviewer": reviewer, "stream": "judge", "profiles": ["merge"], "verdict": "HOLD",
+                      "reason": "Required merge evidence is incomplete.", "purpose": "Judge the hand-off's readiness to merge.",
+                      "verification": "Stub PR and receipt inspection.", "findings": [],
+                      "lane_raise": {"lane": "assured", "reason": "The change needs an independent review."}}
+            with (root / "calls").open("a") as log:
+                log.write(json.dumps(["agent-review", str(Path.cwd()), review]) + "\n")
+            Path(os.environ["LOOP_REVIEW"]).write_text(json.dumps(review))
             return
         if scenario in DISPOSITION_SCENARIOS:
             Path(os.environ["LOOP_REVIEW"]).write_text(json.dumps(reviewer_input(scenario)))
@@ -167,7 +190,7 @@ def stub(name):
         if scenario in DISPOSITION_SCENARIOS and Path.cwd().name != "build" and not (root / "reviewed").exists():
             kind = "review"
         if scenario in REVIEW_SCENARIOS and Path.cwd().name != "build":
-            stream = "separate" if scenario in ("review-held-separate", "review-swap-to-primary") or scenario.startswith("review-wrong-separate-") or (root / "recorded-primary").exists() else "primary"
+            stream = "separate" if scenario in ("review-held-separate", "review-swap-to-primary") or scenario.startswith(("review-wrong-separate-", "review-missing-separate-")) or (root / "recorded-primary").exists() else "primary"
             kind = "none" if (root / "recorded-separate").exists() else "review"
             if scenario == "review-held-" + stream and not (root / ("recorded-" + stream)).exists():
                 held = json.loads((root / "RCL-held").read_text())
@@ -275,10 +298,14 @@ def stub(name):
             result["rounds"] = [{"id": "RND-123abc", "handoff_id": "HOF-123abc", "stream": "primary", "profiles": ["code"],
                                  "verdict": "CHANGES", "current": True, "findings": [finding]}]
         if args[1]=="record":
-            assert scenario in ("judge", "judge-held") or scenario in DISPOSITION_SCENARIOS or scenario in REVIEW_SCENARIOS
+            assert scenario in JUDGE_SCENARIOS or scenario in DISPOSITION_SCENARIOS or scenario in REVIEW_SCENARIOS
             review_input = json.loads(Path(args[args.index("--input") + 1]).read_text())
             with (root / "calls").open("a") as log:
                 log.write(json.dumps(["review-input", str(Path.cwd()), review_input]) + "\n")
+            if review_input["stream"] == "judge":
+                assert review_input["profiles"] == ["merge"] and review_input["verdict"] in ("MERGE", "HOLD")
+                assert review_input["findings"] == [] and not review_input.get("dispositions")
+                assert all(review_input[field].strip() for field in ("reason", "purpose", "verification"))
             if scenario in REVIEW_SCENARIOS:
                 assert args[args.index("--actor") + 1] == review_input["reviewer"]["actor"]
                 (root / ("recorded-" + review_input["stream"])).touch()

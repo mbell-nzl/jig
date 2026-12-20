@@ -122,8 +122,11 @@ class Selftest(unittest.TestCase):
     def test_review_dispositions(self):
         for scenario in DISPOSITION_SCENARIOS:
             with self.subTest(scenario=scenario):
-                result, calls = self.run_loop(scenario, usage="none")
+                selected = {"actor": "agent:astra-reviewer", "model": "openai/gpt-6.3-astra"}
+                result, calls = self.run_loop(scenario, usage="none", settings={"LOOP_REVIEWER_" + key.upper(): value for key, value in selected.items()})
                 expected = reviewer_input(scenario)
+                self.assert_attribution_replacement(result, expected["reviewer"], selected)
+                expected["reviewer"].update(selected)
                 dropped = [d["finding_id"] for d in expected.get("dispositions", [])
                            if d["finding_id"] in ("RND-123abc-1", "RND-123abc-2", "RND-123abc-3")]
                 if dropped:
@@ -152,6 +155,7 @@ class Selftest(unittest.TestCase):
                 expected = [primary, {**primary, **overrides}]
                 result, calls = self.run_loop("review-streams", settings=settings)
                 self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("review attribution replaced:", result.stdout)
                 self.assertNotIn("usage record failed", result.stderr)
                 claims = [c[2] for c in calls if c[0] == "fid" and "--claim" in c[2]][:2]
                 launches = [c[2] for c in calls if c[0] == "review-launch"]
@@ -240,25 +244,51 @@ class Selftest(unittest.TestCase):
                 self.assertTrue(any(c[0] == "fid" and c[2][1] == "heartbeat" for c in calls))
                 self.assertFalse(any(c[0] == "fid" and c[2][1] == "park" for c in calls))
 
-    def test_review_output_must_match_selected_attribution(self):
+    def test_review_output_uses_selected_attribution(self):
         primary = {"actor": "agent:astra-reviewer", "model": "openai/gpt-6.3-astra"}
         separate = {"actor": "agent:sol-separate", "model": "openai/gpt-6.2-sol"}
         settings = {"LOOP_REVIEWER_" + key.upper(): value for key, value in primary.items()}
         settings.update({"LOOP_SEPARATE_REVIEWER_" + key.upper(): value for key, value in separate.items()})
-        for stream, selected, other in (("primary", primary, separate), ("separate", separate, primary)):
-            for field in ("actor", "model"):
-                with self.subTest(stream=stream, field=field):
-                    result, calls = self.run_loop("review-wrong-" + stream + "-" + field, settings=settings)
-                    self.assertNotEqual(result.returncode, 0, result.stdout)
-                    self.assertIn(f"review output reviewer {field} {other[field]!r} differs from selected {field} {selected[field]!r}", result.stderr)
-                    launches = [c[2] for c in calls if c[0] == "review-launch"]
+        for stream, selected in (("primary", primary), ("separate", separate)):
+            for attribution in ("wrong-actor", "wrong-model", "missing-actor", "missing-model", "missing-attribution"):
+                with self.subTest(stream=stream, attribution=attribution):
+                    kind, field = attribution.split("-", 1)
+                    result, calls = self.run_loop("review-" + kind + "-" + stream + "-" + field, settings=settings)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    launches = [c[2] for c in calls if c[0] == "review-launch" and c[2]["stream"] == stream]
                     self.assertEqual(len(launches), 1)
                     self.assertEqual({key: launches[0][key] for key in selected}, selected)
-                    usage = [c[2] for c in calls if c[0] == "review-usage"]
+                    original = next(c[2] for c in calls if c[0] == "agent-review" and c[2]["stream"] == stream)
+                    self.assert_attribution_replacement(result, original["reviewer"], selected)
+                    expected = {**original, "reviewer": {**original["reviewer"], **selected}}
+                    self.assertEqual([c[2] for c in calls if c[0] == "review-input" and c[2]["stream"] == stream], [expected])
+                    record_call = next(c[2] for c in calls if c[0] == "fid" and c[2][1:3] == ["review", "record"])
+                    self.assertEqual(record_call[record_call.index("--actor") + 1], selected["actor"])
+                    usage = [c[2] for c in calls if c[0] == "review-usage" and c[2]["stream"] == stream]
                     self.assertEqual(usage, [{**selected, "stream": stream, "hold": launches[0]["hold"], "format": "codex"}])
                     self.assertNotIn("usage record failed", result.stderr)
-                    self.assertFalse(any(c[0] == "fid" and c[2][1:3] == ["review", "record"] for c in calls))
-                    self.assertFalse(any(c[0] == "review-input" for c in calls))
+
+    def assert_attribution_replacement(self, result, reviewer, selected):
+        replacements = [f"reviewer.{field} {reviewer.get(field)!r} -> {value!r}"
+                        for field, value in selected.items() if reviewer.get(field) != value]
+        self.assertTrue(replacements, "fixture must need attribution replacement")
+        self.assertEqual([line for line in result.stdout.splitlines() if line.startswith("review attribution replaced:")],
+                         ["review attribution replaced: " + "; ".join(replacements)])
+
+    def test_judge_output_uses_selected_attribution(self):
+        selected = {"actor": "agent:sol-judge", "model": "openai/gpt-6.2-sol"}
+        for attribution in ("wrong-actor", "wrong-model", "missing-actor", "missing-model", "missing-attribution"):
+            with self.subTest(attribution=attribution):
+                result, calls = self.run_loop("judge-" + attribution, usage="none", settings={
+                    "LOOP_JUDGE_MODEL": selected["model"]})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                original = next(c[2] for c in calls if c[0] == "agent-review")
+                self.assert_attribution_replacement(result, original["reviewer"], selected)
+                expected = {**original, "reviewer": {**original["reviewer"], **selected}}
+                self.assertEqual([c[2] for c in calls if c[0] == "review-input"], [expected])
+                record_call = next(c[2] for c in calls if c[0] == "fid" and c[2][1:3] == ["review", "record"])
+                self.assertEqual(record_call[record_call.index("--actor") + 1], selected["actor"])
+                self.assertFalse(any(c[0] == "fid" and c[2][1] == "park" for c in calls))
 
     def test_review_restart_rejects_changed_model(self):
         for actor in (None, "agent:sol-separate"):
@@ -476,6 +506,14 @@ class Selftest(unittest.TestCase):
         agent_launch = next(i for i, call in enumerate(calls) if call[0] == "agent")
         self.assertLess(pr_read, agent_launch)
         self.assertTrue(any(c[0]=="fid" and c[2][1:3]==["review","record"] for c in calls))
+        recorded = next(c[2] for c in calls if c[0] == "review-input")
+        self.assertEqual(recorded["profiles"], ["merge"])
+        self.assertEqual(recorded["verdict"], "HOLD")
+        self.assertEqual(recorded["reason"], "Required merge evidence is incomplete.")
+        self.assertTrue(recorded["purpose"])
+        self.assertTrue(recorded["verification"])
+        self.assertEqual(recorded["findings"], [])
+        self.assertNotIn("review attribution replaced:", result.stdout)
         self.assertFalse(any(c[0]=="fid" and c[2][1] in ("check","handoff","start","park") for c in calls))
 
     def test_judge_pr_failure(self):
@@ -549,7 +587,7 @@ class Selftest(unittest.TestCase):
     def test_codex_usage_requires_json_at_startup(self):
         for role in ("BUILDER", "REVIEWER", "JUDGE", "SEPARATE_REVIEWER"):
             for usage in ("codex", None):
-                for command in ("agent", "agent --json=false", "agent --json-output", 'agent "text --json"'):
+                for command in ("--json", "agent", "agent --json=false", "agent --json-output", 'agent "text --json"'):
                     with self.subTest(role=role, usage=usage, command=command):
                         result, calls = self.run_loop("none", settings={
                             "LOOP_" + role + "_COMMAND": command,
