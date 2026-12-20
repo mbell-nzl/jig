@@ -35,7 +35,7 @@ Use git, a POSIX shell and Python 3.9 or later. Check out the jig tag you
 want, then run the script from anywhere, naming the project work tree root:
 
 ```sh
-git -C /path/to/jig switch --detach v0.1.1
+git -C /path/to/jig switch --detach v0.1.2
 /path/to/jig/install.sh /path/to/project
 git -C /path/to/project status --short
 git -C /path/to/project diff
