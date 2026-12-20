@@ -285,8 +285,9 @@ def done(cwd, actor):
                 run(cwd, "gh", "pr", "ready", pr, "--repo", REPO)
 def agent_settings(role):
     prefix = "LOOP_" + role.upper()
-    command = shlex.split(os.getenv(prefix + "_COMMAND", "codex exec --json -m {model} --add-dir {git_dir} --add-dir {common_dir} --add-dir {output_dir} -"))
-    usage_format = os.getenv(prefix + "_USAGE", "codex")
+    fallback = "LOOP_REVIEWER" if role == "separate_reviewer" else prefix
+    command = shlex.split(os.getenv(prefix + "_COMMAND", os.getenv(fallback + "_COMMAND", "codex exec --json -m {model} --add-dir {git_dir} --add-dir {common_dir} --add-dir {output_dir} -")))
+    usage_format = os.getenv(prefix + "_USAGE", os.getenv(fallback + "_USAGE", "codex"))
     if usage_format not in ("codex", "claude", "none"):
         raise ValueError(f"invalid {role} usage format: {usage_format}")
     if usage_format == "codex" and "--json" not in command:
@@ -294,7 +295,8 @@ def agent_settings(role):
     return command, usage_format
 
 def agent(cwd, role, actor, model, work, output):
-    command, usage_format = agent_settings(role)
+    settings_role = "separate_reviewer" if role == "reviewer" and work["review"]["stream"] == "separate" else role
+    command, usage_format = agent_settings(settings_role)
     hold, session = work["hold"]["id"], output.name
     shown = fid(cwd, "show", work["task"]["id"])
     context = {"work": work, "task": shown["issue"], "reviews": fid(cwd, "review", "list", work["task"]["id"])}
@@ -363,18 +365,25 @@ def agent(cwd, role, actor, model, work, output):
 
 def main():
     global ACTIVE
-    for role in ("builder", "reviewer", "judge"): agent_settings(role)
+    for role in ("builder", "reviewer", "judge", "separate_reviewer"): agent_settings(role)
     if not REPO.strip(): raise ValueError("LOOP_GH_REPO must name the project's owner/repository; set it before starting the loop")
     build = run(Path.cwd(), "git", "rev-parse", "--show-toplevel")
     actors = [os.getenv("LOOP_" + r + "_ACTOR", "agent:sol-" + r.lower()) for r in ("BUILDER", "REVIEWER", "JUDGE")]
     models = [os.getenv("LOOP_" + r + "_MODEL", "openai/gpt-6.1-sol") for r in ("BUILDER", "REVIEWER", "JUDGE")]
+    separate_actor = os.getenv("LOOP_SEPARATE_REVIEWER_ACTOR", actors[1])
+    separate_model = os.getenv("LOOP_SEPARATE_REVIEWER_MODEL", models[1])
     if len(set(actors)) != 3: raise ValueError("builder, reviewer and judge actors must differ")
+    if separate_actor in (actors[0], actors[2]): raise ValueError("separate reviewer actor must differ from builder and judge actors")
     next_work(build, actors[0], models[0])
     done(build, actors[0])
     review = os.getenv("LOOP_REVIEW_WORKTREE", build + "-review")
     if not Path(review).exists(): run(build, "git", "worktree", "add", "--detach", review, "HEAD")
     while True:
         peek = next_work(review, actors[1], models[1])
+        if peek["kind"] == "none" and (peek.get("waiting") or {}).get("kind") == "review" and separate_actor != actors[1]:
+            # A live hold here is only served to its actor after a restart.
+            separate_peek = next_work(review, separate_actor, separate_model)
+            if separate_peek["kind"] == "review" and separate_peek["review"]["stream"] == "separate": peek = separate_peek
         if peek["kind"] != "review":
             judge_peek = next_work(review, actors[2], models[2])
             if judge_peek["kind"] == "judge": peek = judge_peek
@@ -382,13 +391,16 @@ def main():
         role_index = 2 if peek["kind"] == "judge" else 1 if is_review else 0
         role = ("builder", "reviewer", "judge")[role_index]
         cwd, actor, model = review if is_review else build, actors[role_index], models[role_index]
+        if role == "reviewer" and peek["review"]["stream"] == "separate": actor, model = separate_actor, separate_model
         work = next_work(cwd, actor, model, True)
+        if (work["kind"] in ("review", "judge")) != is_review or is_review and work["kind"] != peek["kind"]:
+            raise RuntimeError(f"work selection changed roles: {work!r}")
+        if is_review and (work["task"]["id"], work["review"]["handoff"]["id"], work["review"]["stream"]) != (peek["task"]["id"], peek["review"]["handoff"]["id"], peek["review"]["stream"]):
+            raise RuntimeError(f"work selection changed task, hand-off or stream: peek={peek!r}; claim={work!r}")
         if work["kind"] == "none":
             print("none:", json.dumps(work["waiting"]), flush=True)
             done(build, actors[0])
             return
-        if (work["kind"] in ("review", "judge")) != is_review or is_review and work["kind"] != peek["kind"]:
-            raise RuntimeError(f"work selection changed roles: {work!r}")
         hold = ["--hold", work["hold"]["id"], "--actor", actor]
         ACTIVE = (cwd, hold, is_review)
         output = Path(run(build, "git", "rev-parse", "--absolute-git-dir")) / "fid-loop/runs" / uuid.uuid4().hex

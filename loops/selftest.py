@@ -139,6 +139,88 @@ class Selftest(unittest.TestCase):
                 self.assertEqual([line for line in result.stdout.splitlines() if line.startswith("dropped disposition")],
                                  [f"dropped disposition of closed finding: {finding_id}" for finding_id in dropped])
 
+    def test_review_stream_settings(self):
+        primary = {"actor": "agent:astra-reviewer", "model": "openai/gpt-6.3-astra",
+                   "command": "agent --json --primary -m {model}", "usage": "codex"}
+        separate = {"actor": "agent:sol-separate", "model": "openai/gpt-6.2-sol",
+                    "command": "agent --json --separate -m {model}", "usage": "claude"}
+        # Each field falls back independently, including command model formatting.
+        for overrides in ({}, separate, *({key: value} for key, value in separate.items()), {"usage": "none"}):
+            with self.subTest(overrides=overrides):
+                settings = {"LOOP_REVIEWER_" + key.upper(): value for key, value in primary.items()}
+                settings.update({"LOOP_SEPARATE_REVIEWER_" + key.upper(): value for key, value in overrides.items()})
+                expected = [primary, {**primary, **overrides}]
+                result, calls = self.run_loop("review-streams", settings=settings)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("usage record failed", result.stderr)
+                claims = [c[2] for c in calls if c[0] == "fid" and "--claim" in c[2]][:2]
+                launches = [c[2] for c in calls if c[0] == "review-launch"]
+                records = [c[2] for c in calls if c[0] == "review-input"]
+                usage = [c[2] for c in calls if c[0] == "review-usage"]
+                self.assertEqual(len(claims), 2)
+                self.assertEqual(len(launches), 2)
+                self.assertEqual(len(records), 2)
+                self.assertNotEqual(launches[0]["session_id"], launches[1]["session_id"])
+                expected_usage = []
+                for index, (stream, config) in enumerate(zip(("primary", "separate"), expected)):
+                    claim, launch, record = claims[index], launches[index], records[index]
+                    self.assertEqual(claim[claim.index("--actor") + 1], config["actor"])
+                    self.assertEqual(claim[claim.index("--model") + 1], config["model"])
+                    self.assertEqual(launch["actor"], config["actor"])
+                    self.assertEqual(launch["model"], config["model"])
+                    self.assertEqual(launch["stream"], stream)
+                    self.assertEqual(launch["args"], shlex.split(config["command"].format(model=config["model"].split("/", 1)[1]))[1:])
+                    self.assertEqual(record["stream"], stream)
+                    self.assertEqual(record["reviewer"], {key: launch[key] for key in ("actor", "model", "session_id")})
+                    heartbeat = [c[2] for c in calls if c[0] == "fid" and c[2][1] == "heartbeat" and launch["hold"] in c[2]]
+                    self.assertTrue(heartbeat)
+                    self.assertTrue(all(args[args.index("--actor") + 1] == config["actor"] for args in heartbeat))
+                    record_call = [c[2] for c in calls if c[0] == "fid" and c[2][1:3] == ["review", "record"]][index]
+                    self.assertEqual(record_call[record_call.index("--actor") + 1], config["actor"])
+                    if config["usage"] != "none":
+                        expected_usage.append({"hold": launch["hold"], "actor": config["actor"], "model": config["model"], "stream": stream, "format": config["usage"]})
+                self.assertEqual(usage, expected_usage)
+                peeks = [c[2] for c in calls if c[0] == "fid" and c[2][1] == "next" and "--claim" not in c[2] and c[1].endswith("-review")]
+                self.assertEqual([args[args.index("--actor") + 1] for args in peeks[:2]], [primary["actor"]] * 2)
+
+    def test_review_restart_reuses_held_review(self):
+        for actor in (None, "agent:sol-separate"):
+            for stream in ("primary", "separate"):
+                with self.subTest(actor=actor, stream=stream):
+                    result, calls = self.run_loop("review-held-" + stream, settings={"LOOP_SEPARATE_REVIEWER_ACTOR": actor})
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    launches = [c[2] for c in calls if c[0] == "review-launch"]
+                    self.assertEqual([launch["stream"] for launch in launches], ["primary", "separate"] if stream == "primary" else ["separate"])
+                    self.assertEqual(launches[0]["hold"], "RCL-held")
+                    self.assertEqual(launches[0]["actor"], actor if stream == "separate" and actor else "agent:sol-reviewer")
+                    self.assertFalse(any(c[0] == "fid" and c[2][1] == "park" for c in calls))
+                    peeks = [c[2] for c in calls if c[0] == "fid" and c[2][1] == "next" and "--claim" not in c[2] and c[1].endswith("-review")]
+                    self.assertIn("agent:sol-reviewer", peeks[0])
+                    if stream == "separate" and actor:
+                        self.assertIn(actor, peeks[1], "recover the separate actor's live hold before looking for judge work")
+
+    def test_review_claim_must_match_peek(self):
+        for changed in ("task", "handoff", "stream", "to-primary", "none"):
+            with self.subTest(changed=changed):
+                result, calls = self.run_loop("review-swap-" + changed, settings={"LOOP_SEPARATE_REVIEWER_ACTOR": "agent:sol-separate"})
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn("work selection changed roles" if changed == "none" else "work selection changed task, hand-off or stream", result.stderr)
+                self.assertFalse(any(c[0] == "agent" for c in calls))
+                self.assertFalse(any(c[0] == "fid" and c[2][1] in ("heartbeat", "usage", "review") for c in calls))
+
+    def test_separate_actor_startup_guards(self):
+        for role in ("BUILDER", "JUDGE"):
+            for actor in ("agent:sol-" + role.lower(), "agent:custom"):
+                with self.subTest(role=role, actor=actor):
+                    result, calls = self.run_loop("none", settings={"LOOP_" + role + "_ACTOR": actor, "LOOP_SEPARATE_REVIEWER_ACTOR": actor})
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertIn("separate reviewer actor must differ from builder and judge", result.stderr)
+                    self.assertEqual(calls, [], "invalid actors must fail before any fid call")
+        result, calls = self.run_loop("none", settings={"LOOP_SEPARATE_REVIEWER_USAGE": "invalid"})
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("invalid separate_reviewer usage format", result.stderr)
+        self.assertEqual(calls, [])
+
     def test_review_context_findings(self):
         findings = []
         for finding_id, severity, opened in (("RND-123abc-1", "major", False),
@@ -356,7 +438,7 @@ class Selftest(unittest.TestCase):
                         loop.fid(".", "show", "FID-123abc")
 
     def test_codex_usage_requires_json_at_startup(self):
-        for role in ("BUILDER", "REVIEWER", "JUDGE"):
+        for role in ("BUILDER", "REVIEWER", "JUDGE", "SEPARATE_REVIEWER"):
             for usage in ("codex", None):
                 for command in ("agent", "agent --json=false", "agent --json-output", 'agent "text --json"'):
                     with self.subTest(role=role, usage=usage, command=command):
@@ -371,7 +453,7 @@ class Selftest(unittest.TestCase):
                         self.assertEqual(calls, [], "invalid settings must fail before fid, gh or agents run")
 
     def test_agent_usage_configuration_accepts_valid_commands(self):
-        for role in ("BUILDER", "REVIEWER", "JUDGE"):
+        for role in ("BUILDER", "REVIEWER", "JUDGE", "SEPARATE_REVIEWER"):
             for usage, command in (("codex", None), (None, None), ("codex", 'agent "--json"'),
                                    ("none", "agent"), ("claude", "agent --output-format json")):
                 with self.subTest(role=role, usage=usage, command=command):
@@ -423,6 +505,14 @@ class Selftest(unittest.TestCase):
                     env.pop(key, None)
                 else:
                     env[key] = value
+            if scenario.startswith("review-held-"):
+                stream = scenario.removeprefix("review-held-")
+                actor = env.get("LOOP_REVIEWER_ACTOR", "agent:sol-reviewer")
+                model = env.get("LOOP_REVIEWER_MODEL", "openai/gpt-6.1-sol")
+                if stream == "separate":
+                    actor = env.get("LOOP_SEPARATE_REVIEWER_ACTOR", actor)
+                    model = env.get("LOOP_SEPARATE_REVIEWER_MODEL", model)
+                (root / ".git/RCL-held").write_text(json.dumps({"actor": actor, "model": model, "stream": stream, "hold": "RCL-held"}))
             # The caller or project check owns the watchdog for the self-test.
             # A per-scenario wall-clock budget flakes when other work uses CPU.
             result = subprocess.run([sys.executable, str(SOURCE / "loop.py")], cwd=root, env=env,

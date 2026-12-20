@@ -87,7 +87,8 @@ A run proceeds as follows:
    batch `done`. Keep a detached review worktree beside the build worktree,
    outside git metadata. Each build worktree has its own review worktree
    and outputs.
-2. Peek in the review worktree. Claim review work there as the reviewer and judge work as the judge;
+2. Peek in the review worktree as the reviewer. Claim primary reviews as the
+   reviewer, separate reviews as the separate reviewer and judge work as the judge;
    claim other work in the build worktree as the builder. `LOOP_EPIC` scopes
    all selections. fid keeps a handed-off task in its build worktree for
    rework, so the second worktree is necessary.
@@ -236,7 +237,11 @@ Agent failure (including a usage limit) and Ctrl-C stop the agent's process
 group, even after its leader has exited, park the build hold as interrupted,
 back up and exit nonzero. The next
 run resumes that work in its original worktree. Review holds lapse freely;
-`park` is for build holds. Parking and backup failures are printed separately.
+`park` is for build holds. A restart with a live review hold reuses that hold
+and reruns the review in a fresh session. If the separate actor differs, the
+loop also peeks as that actor when the review worktree is waiting for review,
+so it can recover a held separate review. Parking and backup failures are
+printed separately.
 The loop stops on other command failures as well; inspect the quoted reply
 and retained outputs before restarting. It does not blindly retry commands.
 
@@ -258,10 +263,28 @@ and retained outputs before restarting. It does not blindly retry commands.
 | `LOOP_REVIEWER_COMMAND` | Same command; receives the reviewer prompt |
 | `LOOP_BUILDER_USAGE` | `codex`; `claude` or `none` also accepted |
 | `LOOP_REVIEWER_USAGE` | `codex`; independent of the builder format |
+| `LOOP_SEPARATE_REVIEWER_ACTOR` | `LOOP_REVIEWER_ACTOR`; must differ from the builder and judge; may equal the reviewer |
+| `LOOP_SEPARATE_REVIEWER_MODEL` | `LOOP_REVIEWER_MODEL`; attribution for the separate stream |
+| `LOOP_SEPARATE_REVIEWER_COMMAND` | `LOOP_REVIEWER_COMMAND`; receives the same reviewer prompt |
+| `LOOP_SEPARATE_REVIEWER_USAGE` | `LOOP_REVIEWER_USAGE`; `codex`, `claude` or `none` |
 | `LOOP_REVIEW_WORKTREE` | Absolute path `<build worktree>-review`; retained between runs |
 
-Before any fid call, the loop validates the builder, reviewer and judge
-settings. When a role's `LOOP_*_USAGE` is `codex` (the default), its
+Each separate setting falls back independently when unset. With all four
+unset, both streams use the reviewer settings. For example, to run primary
+reviews on Astra and separate reviews on Sol using the default Codex command:
+
+```sh
+export LOOP_REVIEWER_MODEL='openai/gpt-6.3-astra'
+export LOOP_SEPARATE_REVIEWER_MODEL='openai/gpt-6.2-sol'
+export LOOP_SEPARATE_REVIEWER_ACTOR='agent:sol-separate-reviewer'
+```
+
+The selected actor and model apply to the claim, agent session, heartbeats,
+review round and usage attribution. A claim that differs from the peek in
+task, hand-off or stream stops the loop before launching an agent.
+
+Before any fid call, the loop validates the builder, reviewer, separate
+reviewer and judge settings. When a role's `LOOP_*_USAGE` is `codex` (the default), its
 `LOOP_*_COMMAND` must include a separate `--json` argument, including commands
 that invoke wrappers. A missing flag stops startup with both setting names
 and the required flag, before any work is claimed. The `claude` and `none`

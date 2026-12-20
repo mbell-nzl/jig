@@ -10,9 +10,11 @@
 | jig: `docs/briefs/kauri-fixes.md`, recording kauri's Phase 0R report and Mark's decisions of 2026-12-18 | `eed61de1c8c48f850e3dd8df839f936535a8f621` | MIT; jig's root `LICENSE` | v0.1.1: report wording must never block the loop. File recognised tasks and keep everything else visible. |
 | fid CLI: `issue create --help`, `issue ac add --help` and isolated input refusals; `internal/validation/text.go` and `internal/issues/ac.go` | CLI revision `7173ff27d582` (unmodified); source `052c12e54cf73ef8f7842572d60045a4eb752677` | MIT; fid's root `LICENSE` | Fix round 1: observed 512-byte titles, 4096-byte criteria and ASCII-control refusals in disposable repositories, including UTF-8 boundaries. The clean source files confirm the character domain. Wrote a Python preflight; copied no Go implementation. |
 | jig v0.1.0: `loops/loop.py` | `6ae2ef98d9f4e2851b9f12c1960043a22f46f64f` | MIT; jig's root `LICENSE` | Fix rounds 3–5: captured requests into `selftest_leftovers_v010.json` using the unmodified parser and filer with a fid-domain stub. Twenty-six named compatible cases and four decided line-break exceptions keep full requests. The unchanged 883 accepted generated reports record completion, exemption, request counts and SHA-256 digests: 876 completed reports require exact requests; seven interrupted filings compare completed-task prefixes. No legacy code runs in the shipped test. |
+| jig: `docs/briefs/review-models.md` | `91aa224` | MIT; jig's root `LICENSE` | v0.1.2: four independent separate-reviewer settings, startup validation and claim identity checks. This is the reference for fid's later copy. |
+| fid: `internal/doneeval/reviews.go`, `internal/reviewrecord/admission.go`, `internal/next/review.go`, `internal/next/order.go` and `internal/next/next.go` | `24ddab08d9d8a0dfa3540418c372ce338f48b364` | MIT; fid's root `LICENSE` | Read on 2026-12-20: one due stream per task; separate sessions may share an actor; a live review claim is reused for its actor and makes the worktree wait for other actors. Used these rules for routing and restart tests; copied no Go code. |
 
-fid's source checkout is `/home/mark/projects/fid`. The source paths above
-were clean when read on 2026-12-14. Its loop's last changing commit was
+fid's source checkout is `/home/mark/projects/fid`. The original copied
+source paths were clean when read on 2026-12-14. Its loop's last changing commit was
 `f3baef41768d07bbb01942662bc9203883232a95`; the source revision in the table
 also includes the later kit decisions.
 
@@ -111,11 +113,23 @@ explicitly on unexpected items, so `PYTHONOPTIMIZE=1` cannot skip the work.
 
 `prompts/judge.md` and `selftest.sh` are byte-for-byte copies, including
 their file modes. No Go test files are copied: fid's policy tests and
-integration journeys stay in fid. Role/model defaults, one reviewer command
-for both streams, and fid calls are retained. Runtime differences are the
-contract-file wiring, repository/backlog settings, generic branch/PR names
+integration journeys stay in fid. Role/model defaults and fid calls are
+retained. Runtime differences are the contract-file wiring,
+repository/backlog settings, generic branch/PR names
 and the post-join renewal guard above, plus v0.1.1's tolerant report filing.
 No dependency was added.
+
+v0.1.2 adds independent actor, model, command and usage settings for the
+separate reviewer, each defaulting to the primary reviewer's setting. The
+reviewer still peeks first; a separate stream selects the separate settings
+for claiming and running. When a live separate hold makes the reviewer peek
+wait, an extra peek as the separate actor recovers it. A restart reuses the
+hold and runs a fresh session, as for a primary reviewer. Claimed review and
+judge work must match the peek's task, hand-off and stream before launch.
+The reviewer prompt and separate-context filter are unchanged. Process
+tests cover both streams, individual fallbacks, usage attribution, held
+reviews, invalid settings and changed claims. The README documents the
+settings and an Astra/Sol example.
 
 ## Use
 
