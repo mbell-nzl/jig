@@ -80,6 +80,10 @@ def stub(name):
         print(json.dumps({"type": "result", "usage": {"input_tokens": 10, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0, "output_tokens": 2}}) if context and usage_format == "claude" else
               json.dumps({"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":2,"reasoning_output_tokens":0}}), flush=True)
         print("stderr diagnostic", file=sys.stderr)
+        if (root / "stub-review.json").exists():
+            Path(os.environ["LOOP_REVIEW"]).write_bytes((root / "stub-review.json").read_bytes())
+            (root / "review-output").touch()
+            return
         if context:
             reviewer = {"actor": os.environ["LOOP_ACTOR"], "model": os.environ["LOOP_MODEL"], "session_id": os.environ["LOOP_SESSION"]}
             prompt = sys.stdin.read()
@@ -299,7 +303,12 @@ def stub(name):
                                  "verdict": "CHANGES", "current": True, "findings": [finding]}]
         if args[1]=="record":
             assert scenario in JUDGE_SCENARIOS or scenario in DISPOSITION_SCENARIOS or scenario in REVIEW_SCENARIOS
-            review_input = json.loads(Path(args[args.index("--input") + 1]).read_text())
+            payload = Path(args[args.index("--input") + 1]).read_bytes()
+            if len(payload) > 1_048_576:
+                print(json.dumps({"contract_version": "fid-cli.v2", "ok": False, "operation": operation,
+                                  "error": {"code": "invalid-argument", "retryable": False}}), file=sys.stderr)
+                sys.exit(2)
+            review_input = json.loads(payload)
             with (root / "calls").open("a") as log:
                 log.write(json.dumps(["review-input", str(Path.cwd()), review_input]) + "\n")
             if review_input["stream"] == "judge":

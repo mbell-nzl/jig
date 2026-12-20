@@ -293,7 +293,11 @@ Before recording any review round, including a judge call, the loop sets
 If either was missing or different, one log line names the replacements.
 The round's other fields are kept, apart from dispositions of already closed
 findings, which are dropped as described above. The output stream must still
-match the requested work.
+match the requested work. Duplicate JSON keys at any depth stop the loop
+before correction or recording. The agent's `review.json` stays exactly as
+written; the loop sends a sibling `review-input.json` to fid, encoded as
+compact UTF-8 JSON to avoid expanding Unicode text against fid's 1 MiB
+input limit. Both files remain available if fid refuses the round.
 
 Before any fid call, the loop validates the builder, reviewer, separate
 reviewer and judge settings. Every `LOOP_*_COMMAND` must name an executable,
@@ -339,7 +343,7 @@ variables name the exact session and output files:
 | `LOOP_CONTEXT` | JSON containing `work`, `task`, `reviews`; judges also receive `receipts` and `pr` |
 | `LOOP_REPORT` | Builder/fixer's completion report path |
 | `LOOP_ANSWERS` | Fixer's JSON list: `{"finding_id":"...","answer":"..."}` or `{"finding_id":"...","defer":"<task title>"}` per addressed finding; `[]` when none |
-| `LOOP_REVIEW` | Reviewer's `fid review record --input` JSON path |
+| `LOOP_REVIEW` | Reviewer's or judge's original JSON path (`review.json`); the loop prepares `review-input.json` beside it for fid |
 
 Reports and prompts are retained for diagnosis, not used as a second task
 database. A restart reads fid's current state and recorded reviews again.

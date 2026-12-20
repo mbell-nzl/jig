@@ -15,6 +15,7 @@
 | fid: `internal/next/review.go`, `internal/next/next.go`, `internal/usagerecord/parse.go` and `internal/usagerecord/parse_test.go` | `24ddab08d9d8a0dfa3540418c372ce338f48b364` | MIT; fid's root `LICENSE` | Fix round 1: reused review holds return their original model; check it before running. Claude result usage requires both cache counters; corrected the process fixture. Copied no Go code. |
 | fid: `docs/specs/LOOP_CONTRACT.md` and `internal/next/review.go` | `c694092b5f0d01fc8c7eebe1c2e1221065d3e730` | MIT; fid's root `LICENSE` | Fix round 2: the contract declares `hold.id`, not `hold.model`; check a reported model but preserve ID-only replies. A live judge claim also retains its original model; seeded that case in the process tests. Copied no Go code. |
 | fid: `cmd/fid/review_input.go` and `internal/reviewrecord/record.go`; jig: `docs/briefs/kauri-fixes.md` | fid `c694092b5f0d01fc8c7eebe1c2e1221065d3e730`; jig `eed61de1c8c48f850e3dd8df839f936535a8f621` | MIT; each project's root `LICENSE` | Fix round 3: fid accepts an omitted reviewer model; Mark's rule keeps report wording from blocking the loop. Set the known actor and model before recording and log replacements. Read fid's judge input requirements to correct the fixture and test preservation of its verdict and reasons. Copied no Go code. |
+| fid: `internal/cli/input_validate.go`; Astra's reconciled round-4 findings on `58ff2f0` | fid `c694092b5f0d01fc8c7eebe1c2e1221065d3e730` | MIT; fid's root `LICENSE` | Fix round 4: preserve fid's refusal of duplicate keys at any depth before normalising review JSON. Use compact UTF-8 for its 1,048,576-byte input limit. Keep the original agent output and pass a separate input file to fid. Process regressions cover duplicates, the byte boundary and retained files after refusal. Copied no Go code. |
 
 fid's source checkout is `/home/mark/projects/fid`. The original copied
 source paths were clean when read on 2026-12-14. Its loop's last changing commit was
@@ -134,8 +135,11 @@ any heartbeat, launch or recording. ID-only claims continue without this
 check because the field is not yet declared in fid's loop contract. Before
 recording review or judge JSON, the loop sets the selected reviewer actor
 and model and logs missing or different values in one line. Other fields
-remain, apart from the existing removal of dispositions for closed findings;
-the corrected JSON is written whether or not any dispositions were dropped.
+remain, apart from the existing removal of dispositions for closed findings.
+Duplicate keys at any depth stop decoding before any correction or recording.
+The original `review.json` stays unchanged; the corrected JSON is written as
+compact UTF-8 to `review-input.json` whether or not dispositions were dropped.
+Both files survive a recording refusal.
 A claim returning no work reconciles and
 exits cleanly. Startup refuses empty commands for every usage format, and
 Codex usage requires a standalone `--json` argument after the executable.

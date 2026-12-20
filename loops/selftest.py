@@ -142,6 +142,81 @@ class Selftest(unittest.TestCase):
                 self.assertEqual([line for line in result.stdout.splitlines() if line.startswith("dropped disposition")],
                                  [f"dropped disposition of closed finding: {finding_id}" for finding_id in dropped])
 
+    def test_review_duplicate_fields_never_record(self):
+        # Literal JSON is required: serialising a dict would erase duplicates.
+        original = r'''{"reviewer":{"actor":"agent:sol-reviewer","model":"openai/gpt-6.1-sol","session_id":"test"},
+"stream":"primary","profiles":["code"],"purpose":"Duplicate fields","verification":"Probe",
+"verdict":"CHANGES","findings":[{"profile":"code","severity":"major","summary":"Blocking issue",
+"location":null,"evidence":"Evidence","fix":"Fix"}]}'''
+        cases = {
+            "verdict-and-findings": original[:-1] + ',"verdict":"APPROVE","findings":[]}',
+            "escaped-key": original[:-1] + r',"ver\u0064ict":"APPROVE"}',
+            "reviewer": original.replace('"session_id":"test"', '"session_id":"first","session_id":"test"'),
+            "finding": original.replace('"severity":"major"', '"severity":"major","severity":"minor"'),
+            "location": original.replace('"location":null', '"location":{"file":"loop.py","line":1,"line":2}'),
+        }
+        for name, raw in cases.items():
+            with self.subTest(name=name):
+                def inspect_runs(runs):
+                    outputs = list(runs.iterdir())
+                    self.assertEqual(len(outputs), 1)
+                    self.assertEqual((outputs[0] / "review.json").read_bytes(), raw.encode("utf-8"))
+                    self.assertFalse((outputs[0] / "review-input.json").exists())
+                result, calls = self.run_loop("review-empty", usage="none", review_text=raw, inspect_runs=inspect_runs)
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn("duplicate review JSON key", result.stderr)
+                self.assertNotIn("review attribution replaced:", result.stdout)
+                self.assertFalse(any(c[0] == "fid" and c[2][1:3] == ["review", "record"] for c in calls))
+                self.assertFalse(any(c[0] == "review-input" for c in calls), "no round may be recorded")
+
+    def test_review_utf8_input_size_boundary(self):
+        limit = 1_048_576  # fid's UTF-8 input limit, including JSON syntax.
+        for size in (limit - 1, limit, limit + 1):
+            with self.subTest(size=size):
+                review = reviewer_input("review-omitted")
+                review.update(purpose="", findings=[])
+                overhead = len(json.dumps(review, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+                count, remainder = divmod(size - overhead, len("é汉🐍".encode("utf-8")))
+                review["purpose"] = "é汉🐍" * count + "x" * remainder
+                raw = json.dumps(review, ensure_ascii=False, separators=(",", ":"))
+                self.assertEqual(len(raw.encode("utf-8")), size)
+                def inspect_runs(runs):
+                    outputs = list(runs.iterdir())
+                    self.assertEqual(len(outputs), 1)
+                    self.assertEqual((outputs[0] / "review.json").read_bytes(), raw.encode("utf-8"))
+                    self.assertEqual((outputs[0] / "review-input.json").read_bytes(), raw.encode("utf-8"))
+                result, calls = self.run_loop("review-empty", usage="none", review_text=raw, inspect_runs=inspect_runs)
+                if size <= limit:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual([c[2] for c in calls if c[0] == "review-input"], [review])
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("invalid-argument", result.stderr)
+                    self.assertFalse(any(c[0] == "review-input" for c in calls))
+
+    def test_review_output_files_survive_recording_refusal(self):
+        review = reviewer_input("review-mixed")
+        review["dispositions"] += reviewer_input("review-unknown")["dispositions"]
+        review["purpose"] = "Preserve the agent's café review."
+        raw = json.dumps(review, ensure_ascii=False, indent=2).replace("\n", "\r\n") + "\r\n"
+        selected = {"actor": "agent:astra-reviewer", "model": "openai/gpt-6.3-astra"}
+        expected = {**review, "reviewer": {**review["reviewer"], **selected}, "dispositions": review["dispositions"][3:]}
+        def inspect_runs(runs):
+            outputs = list(runs.iterdir())
+            self.assertEqual(len(outputs), 1)
+            self.assertEqual((outputs[0] / "review.json").read_bytes(), raw.encode("utf-8"))
+            recorded = (outputs[0] / "review-input.json").read_bytes()
+            self.assertEqual(json.loads(recorded), expected)
+            self.assertIn("café".encode("utf-8"), recorded)
+        result, calls = self.run_loop("review-unknown", usage="none", review_text=raw, inspect_runs=inspect_runs,
+                                      settings={"LOOP_REVIEWER_" + key.upper(): value for key, value in selected.items()})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("invalid-argument", result.stderr)
+        self.assert_attribution_replacement(result, review["reviewer"], selected)
+        self.assertEqual([c[2] for c in calls if c[0] == "review-input"], [expected])
+        record = next(c[2] for c in calls if c[0] == "fid" and c[2][1:3] == ["review", "record"])
+        self.assertEqual(Path(record[record.index("--input") + 1]).name, "review-input.json")
+
     def test_review_stream_settings(self):
         primary = {"actor": "agent:astra-reviewer", "model": "openai/gpt-6.3-astra",
                    "command": "agent --json --primary -m {model}", "usage": "codex"}
@@ -621,7 +696,7 @@ class Selftest(unittest.TestCase):
                         self.assertIn(setting + " must name an executable", result.stderr)
                         self.assertEqual(calls, [], "empty commands must fail before fid, gh or agents run")
 
-    def run_loop(self, scenario, usage="codex", version_failure=False, usage_failure=False, default_fid=False, settings=None, held_model=None):
+    def run_loop(self, scenario, usage="codex", version_failure=False, usage_failure=False, default_fid=False, settings=None, held_model=None, review_text=None, inspect_runs=None):
         with tempfile.TemporaryDirectory(prefix="fid-loop-selftest-") as tmp:
             root = Path(tmp) / "build"
             root.mkdir()
@@ -635,6 +710,8 @@ class Selftest(unittest.TestCase):
                 subprocess.run(["git", "-C", str(root), "switch", "-qc", "test-task"], env=git_env, check=True)
             bin_dir = root / ".git" / "stubs"
             bin_dir.mkdir()
+            if review_text is not None:
+                (root / ".git" / "stub-review.json").write_bytes(review_text.encode("utf-8"))
             if scenario in HEARTBEAT_SCENARIOS:
                 for name in ("agent-ready", "renewing", "agent-exit"):
                     os.mkfifo(root / ".git" / name)
@@ -678,6 +755,8 @@ class Selftest(unittest.TestCase):
                                     capture_output=True, text=True)
             calls_path = root / ".git" / "calls"
             calls = [json.loads(line) for line in calls_path.read_text().splitlines()] if calls_path.exists() else []
+            if inspect_runs:
+                inspect_runs(root / ".git" / "fid-loop" / "runs")
             return result, calls
 
     def test_finding_recording_guards(self):

@@ -245,7 +245,14 @@ def record_answers(cwd, actor, task_id, path):
         print("finding:", json.dumps(response), flush=True)
     print_pending(cwd)
 def record_review(cwd, actor, model, task_id, path, stream, key):
-    review_input = json.loads(path.read_text())
+    def unique_fields(pairs):
+        fields = {}
+        for name, value in pairs:
+            if name in fields:
+                raise ValueError(f"duplicate review JSON key: {name!r}")
+            fields[name] = value
+        return fields
+    review_input = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
     if review_input.get("stream") != stream:
         raise RuntimeError("review output stream differs from requested work")
     reviewer = review_input.get("reviewer")
@@ -269,8 +276,9 @@ def record_review(cwd, actor, model, task_id, path, stream, key):
                 pending.append(disposition)
         if len(pending) != len(review_input["dispositions"]):
             review_input["dispositions"] = pending
-    path.write_text(json.dumps(review_input))
-    return fid(cwd, "review", "record", task_id, "--input", str(path), "--actor", actor, "--idempotency-key", key)
+    input_path = path.with_name("review-input.json")
+    input_path.write_text(json.dumps(review_input, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    return fid(cwd, "review", "record", task_id, "--input", str(input_path), "--actor", actor, "--idempotency-key", key)
 def verify_epics(cwd, actor, status):
     for item in status["needs_you"]:
         if item["kind"] != "epic-validation-verify": continue
