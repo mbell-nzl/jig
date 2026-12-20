@@ -224,6 +224,42 @@ class Selftest(unittest.TestCase):
                 self.assertFalse(any(c[0] == "agent" for c in calls))
                 self.assertFalse(set(commands) & {"heartbeat", "usage", "review", "park", "backup"})
 
+    def test_review_and_judge_accept_id_only_claims(self):
+        for scenario, stream in (("review-empty", "primary"), ("judge", "judge")):
+            with self.subTest(stream=stream):
+                result, calls = self.run_loop(scenario, usage="none")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("none:", result.stdout)
+                claims = [c[2] for c in calls if c[0] == "claim-reply" and c[2]["kind"] != "none"]
+                self.assertEqual(len(claims), 1)
+                self.assertEqual(claims[0]["hold"], {"id": "RCL-123abc"})
+                records = [c[2] for c in calls if c[0] == "review-input"]
+                self.assertEqual(len(records), 1)
+                self.assertEqual(records[0]["stream"], stream)
+                self.assertTrue(any(c[0] == "agent" and c[2] != ["--version"] for c in calls))
+                self.assertTrue(any(c[0] == "fid" and c[2][1] == "heartbeat" for c in calls))
+                self.assertFalse(any(c[0] == "fid" and c[2][1] == "park" for c in calls))
+
+    def test_review_output_must_match_selected_attribution(self):
+        primary = {"actor": "agent:astra-reviewer", "model": "openai/gpt-6.3-astra"}
+        separate = {"actor": "agent:sol-separate", "model": "openai/gpt-6.2-sol"}
+        settings = {"LOOP_REVIEWER_" + key.upper(): value for key, value in primary.items()}
+        settings.update({"LOOP_SEPARATE_REVIEWER_" + key.upper(): value for key, value in separate.items()})
+        for stream, selected, other in (("primary", primary, separate), ("separate", separate, primary)):
+            for field in ("actor", "model"):
+                with self.subTest(stream=stream, field=field):
+                    result, calls = self.run_loop("review-wrong-" + stream + "-" + field, settings=settings)
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertIn(f"review output reviewer {field} {other[field]!r} differs from selected {field} {selected[field]!r}", result.stderr)
+                    launches = [c[2] for c in calls if c[0] == "review-launch"]
+                    self.assertEqual(len(launches), 1)
+                    self.assertEqual({key: launches[0][key] for key in selected}, selected)
+                    usage = [c[2] for c in calls if c[0] == "review-usage"]
+                    self.assertEqual(usage, [{**selected, "stream": stream, "hold": launches[0]["hold"], "format": "codex"}])
+                    self.assertNotIn("usage record failed", result.stderr)
+                    self.assertFalse(any(c[0] == "fid" and c[2][1:3] == ["review", "record"] for c in calls))
+                    self.assertFalse(any(c[0] == "review-input" for c in calls))
+
     def test_review_restart_rejects_changed_model(self):
         for actor in (None, "agent:sol-separate"):
             for stream in ("primary", "separate"):
@@ -260,6 +296,26 @@ class Selftest(unittest.TestCase):
                 self.assertEqual(claims[0][claims[0].index("--model") + 1], "openai/gpt-6.1-sol")
                 self.assertFalse(any(c[0] in ("agent", "gh") for c in calls))
                 self.assertFalse(any(c[0] == "fid" and c[2][1] in ("heartbeat", "usage", "review") for c in calls))
+
+    def test_judge_restart_rejects_changed_model(self):
+        result, calls = self.run_loop("judge-held", held_model="openai/gpt-6.1-sol", settings={
+            "LOOP_JUDGE_MODEL": "openai/gpt-6.2-sol",
+            "LOOP_JUDGE_USAGE": "codex",
+            "LOOP_SEPARATE_REVIEWER_ACTOR": "agent:astra-separate",
+            "LOOP_SEPARATE_REVIEWER_MODEL": "openai/gpt-6.3-astra"})
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("review hold RCL-held uses model 'openai/gpt-6.1-sol'", result.stderr)
+        self.assertIn("LOOP_JUDGE_MODEL selects 'openai/gpt-6.2-sol'", result.stderr)
+        self.assertIn("restart with LOOP_JUDGE_MODEL='openai/gpt-6.1-sol'", result.stderr)
+        self.assertIn("let the hold lapse", result.stderr)
+        claims = [c[2] for c in calls if c[0] == "fid" and "--claim" in c[2]]
+        self.assertEqual(len(claims), 1)
+        self.assertEqual(claims[0][claims[0].index("--actor") + 1], "agent:sol-judge")
+        self.assertEqual(claims[0][claims[0].index("--model") + 1], "openai/gpt-6.2-sol")
+        replies = [c[2] for c in calls if c[0] == "claim-reply"]
+        self.assertEqual(replies[0]["hold"], {"id": "RCL-held", "model": "openai/gpt-6.1-sol"})
+        self.assertFalse(any(c[0] in ("agent", "gh") for c in calls))
+        self.assertFalse(any(c[0] == "fid" and c[2][1] in ("heartbeat", "usage", "review", "park") for c in calls))
 
     def test_separate_actor_startup_guards(self):
         for role in ("BUILDER", "JUDGE"):
@@ -569,10 +625,11 @@ class Selftest(unittest.TestCase):
                     env.pop(key, None)
                 else:
                     env[key] = value
-            if scenario.startswith("review-held-"):
-                stream = scenario.removeprefix("review-held-")
-                actor = env.get("LOOP_REVIEWER_ACTOR", "agent:sol-reviewer")
-                model = env.get("LOOP_REVIEWER_MODEL", "openai/gpt-6.1-sol")
+            if scenario.startswith("review-held-") or scenario == "judge-held":
+                stream = "judge" if scenario == "judge-held" else scenario.removeprefix("review-held-")
+                role = "JUDGE" if stream == "judge" else "REVIEWER"
+                actor = env.get("LOOP_" + role + "_ACTOR", "agent:sol-" + role.lower())
+                model = env.get("LOOP_" + role + "_MODEL", "openai/gpt-6.1-sol")
                 if stream == "separate":
                     actor = env.get("LOOP_SEPARATE_REVIEWER_ACTOR", actor)
                     model = env.get("LOOP_SEPARATE_REVIEWER_MODEL", model)

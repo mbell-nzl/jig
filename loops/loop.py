@@ -244,10 +244,16 @@ def record_answers(cwd, actor, task_id, path):
         response = fid(cwd, "finding", verb, finding_id, "--actor", actor, "--text" if verb == "answer" else "--title", text)
         print("finding:", json.dumps(response), flush=True)
     print_pending(cwd)
-def record_review(cwd, actor, task_id, path, stream, key):
+def record_review(cwd, actor, model, task_id, path, stream, key):
     review_input = json.loads(path.read_text())
     if review_input.get("stream") != stream:
         raise RuntimeError("review output stream differs from requested work")
+    reviewer = review_input.get("reviewer")
+    if not isinstance(reviewer, dict):
+        raise RuntimeError("review output must name the selected reviewer actor and model")
+    for field, selected in (("actor", actor), ("model", model)):
+        if reviewer.get(field) != selected:
+            raise RuntimeError(f"review output reviewer {field} {reviewer.get(field)!r} differs from selected {field} {selected!r}")
     if review_input.get("dispositions"):
         closed = {f["id"] for r in fid(cwd, "review", "list", task_id)["rounds"] for f in r["findings"] if not f["open"]}
         pending = []
@@ -403,7 +409,7 @@ def main():
             raise RuntimeError(f"work selection changed roles: {work!r}")
         if is_review and (work["task"]["id"], work["review"]["handoff"]["id"], work["review"]["stream"]) != (peek["task"]["id"], peek["review"]["handoff"]["id"], peek["review"]["stream"]):
             raise RuntimeError(f"work selection changed task, hand-off or stream: peek={peek!r}; claim={work!r}")
-        if is_review and work["hold"]["model"] != model:
+        if is_review and "model" in work["hold"] and work["hold"]["model"] != model:
             model_setting = "LOOP_" + ("SEPARATE_REVIEWER" if role == "reviewer" and work["review"]["stream"] == "separate" else role.upper()) + "_MODEL"
             raise RuntimeError(f"review hold {work['hold']['id']} uses model {work['hold']['model']!r}, but {model_setting} selects {model!r}; restart with {model_setting}={work['hold']['model']!r} or let the hold lapse before retrying with the selected model")
         hold = ["--hold", work["hold"]["id"], "--actor", actor]
@@ -428,7 +434,7 @@ def main():
         if is_review:
             if run(cwd, "git", "rev-parse", "HEAD") != work["review"]["handoff"]["head"] or run(cwd, "git", "status", "--porcelain"):
                 raise RuntimeError("review agent changed the head or left uncommitted changes")
-            record_review(cwd, actor, work["task"]["id"], output / "review.json", work["review"]["stream"], output.name)
+            record_review(cwd, actor, model, work["task"]["id"], output / "review.json", work["review"]["stream"], output.name)
         elif next_work(cwd, actor, model)["kind"] != "none":
             if run(cwd, "git", "status", "--porcelain"): raise RuntimeError(f"agent left uncommitted changes; see {output}")
             if work["kind"] == "rework" or any(f["open"] for r in context["reviews"]["rounds"] for f in r["findings"]):

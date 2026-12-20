@@ -238,10 +238,13 @@ group, even after its leader has exited, park the build hold as interrupted,
 back up and exit nonzero. The next
 run resumes that work in its original worktree. Review holds lapse freely;
 `park` is for build holds. A restart with a live review hold reuses that hold
-and reruns the review in a fresh session if its stored model matches the
-selected model. A mismatch stops before heartbeat, launch or recording:
+and reruns the review in a fresh session. While fid reports `hold.model`,
+the loop checks it against the selected model for reviews and judges.
+A mismatch stops before heartbeat, launch or recording:
 restart with the hold's model or let the hold lapse before using the new
-model. If the separate actor differs, the
+model. `hold.model` is not declared in fid's loop contract yet; a claim with
+only `hold.id` continues as before, without this check.
+If the separate actor differs, the
 loop also peeks as that actor when the review worktree is waiting for review,
 so it can recover a held separate review. Parking and backup failures are
 printed separately.
@@ -285,6 +288,9 @@ export LOOP_SEPARATE_REVIEWER_ACTOR='agent:sol-separate-reviewer'
 The selected actor and model apply to the claim, agent session, heartbeats,
 review round and usage attribution. A claim that differs from the peek in
 task, hand-off or stream stops the loop before launching an agent.
+Before recording any review round, including a judge call, the loop checks
+that its JSON names the selected reviewer actor and model. A mismatch stops
+with an error before `review record`.
 
 Before any fid call, the loop validates the builder, reviewer, separate
 reviewer and judge settings. Every `LOOP_*_COMMAND` must name an executable,

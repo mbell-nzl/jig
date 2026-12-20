@@ -9,9 +9,10 @@ ANSWER_SCENARIOS = ("answers-missing", "answers-invalid", "answer-refused", "ans
 DISPOSITION_SCENARIOS = ("review-mixed", "review-closed", "review-open", "review-empty", "review-omitted", "review-unknown")
 HEARTBEAT_SCENARIOS = ("heartbeat", "slow-heartbeat", "initial-heartbeat")
 JUDGE_SCENARIOS = ("judge", "judge-pr-failure", "judge-pr-invalid",
-                   "judge-swap-task", "judge-swap-handoff", "judge-swap-none")
+                   "judge-swap-task", "judge-swap-handoff", "judge-swap-none", "judge-held")
 REVIEW_SCENARIOS = ("review-streams", "review-held-primary", "review-held-separate",
-                    "review-swap-task", "review-swap-handoff", "review-swap-stream", "review-swap-to-primary", "review-swap-none")
+                    "review-swap-task", "review-swap-handoff", "review-swap-stream", "review-swap-to-primary", "review-swap-none",
+                    "review-wrong-primary-actor", "review-wrong-primary-model", "review-wrong-separate-actor", "review-wrong-separate-model")
 READY_TASKS = {
     "FID-in-merge": ("merge", "FID-epic", True),
     "FID-in-approval": ("approval", "FID-epic", True),
@@ -83,17 +84,22 @@ def stub(name):
             assert json.dumps(context) in prompt
             with (root / "calls").open("a") as log:
                 log.write(json.dumps(["review-launch", str(Path.cwd()), {**reviewer, "hold": os.environ["LOOP_HOLD"], "stream": stream, "args": args}]) + "\n")
+            if scenario.startswith("review-wrong-"):
+                field = scenario.rsplit("-", 1)[1]
+                prefix = "LOOP_REVIEWER" if stream == "separate" else "LOOP_SEPARATE_REVIEWER"
+                reviewer[field] = os.environ[prefix + "_" + field.upper()]
             Path(os.environ["LOOP_REVIEW"]).write_text(json.dumps({"reviewer": reviewer, "stream": stream,
                 "profiles": ["code"], "verdict": "APPROVE", "purpose": "Review streams", "verification": "Stub review", "findings": []}))
             return
-        if scenario == "judge":
+        if scenario in ("judge", "judge-held"):
             context=json.loads(Path(os.environ["LOOP_CONTEXT"]).read_text())
             assert os.environ["LOOP_ACTOR"]=="agent:sol-judge"
             assert context["receipts"]["issue"]["id"]=="FID-123abc"
             assert context["pr"] == {**JUDGE_PR, "headRefOid": context["work"]["review"]["handoff"]["head"]}
             assert json.dumps(context) in sys.stdin.read(), "judge needs the PR snapshot in its prompt too"
             assert "judge sentinel" not in Path(os.environ["LOOP_CONTEXT"]).read_text()
-            Path(os.environ["LOOP_REVIEW"]).write_text(json.dumps({"stream":"judge","verdict":"HOLD"}))
+            reviewer = {"actor": os.environ["LOOP_ACTOR"], "model": os.environ["LOOP_MODEL"], "session_id": os.environ["LOOP_SESSION"]}
+            Path(os.environ["LOOP_REVIEW"]).write_text(json.dumps({"reviewer": reviewer, "stream":"judge","verdict":"HOLD"}))
             return
         if scenario in DISPOSITION_SCENARIOS:
             Path(os.environ["LOOP_REVIEW"]).write_text(json.dumps(reviewer_input(scenario)))
@@ -156,10 +162,12 @@ def stub(name):
             kind = "rework"
         if scenario in JUDGE_SCENARIOS and Path.cwd().name != "build" and not (root / "judged").exists():
             kind="judge"
+            if scenario == "judge-held" and args[args.index("--actor") + 1] != json.loads((root / "RCL-held").read_text())["actor"]:
+                kind = "none"
         if scenario in DISPOSITION_SCENARIOS and Path.cwd().name != "build" and not (root / "reviewed").exists():
             kind = "review"
         if scenario in REVIEW_SCENARIOS and Path.cwd().name != "build":
-            stream = "separate" if scenario in ("review-held-separate", "review-swap-to-primary") or (root / "recorded-primary").exists() else "primary"
+            stream = "separate" if scenario in ("review-held-separate", "review-swap-to-primary") or scenario.startswith("review-wrong-separate-") or (root / "recorded-primary").exists() else "primary"
             kind = "none" if (root / "recorded-separate").exists() else "review"
             if scenario == "review-held-" + stream and not (root / ("recorded-" + stream)).exists():
                 held = json.loads((root / "RCL-held").read_text())
@@ -197,8 +205,11 @@ def stub(name):
                 result["review"]["handoff"]["head"]=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
                 result["review"]["handoff"]["pr"]=JUDGE_PR["url"]
                 if "--claim" in args and scenario not in REVIEW_SCENARIOS:
-                    result["hold"] = {"id": "RCL-123abc", "model": args[args.index("--model") + 1]}
+                    result["hold"] = {"id": "RCL-123abc"}
             if kind == "judge" and "--claim" in args:
+                if scenario == "judge-held":
+                    held = json.loads((root / "RCL-held").read_text())
+                    result["hold"] = {"id": held["hold"], "model": held["model"]}
                 if scenario == "judge-swap-task": result["task"]["id"] = "FID-other"
                 if scenario == "judge-swap-handoff": result["review"]["handoff"]["id"] = "HOF-other"
         if scenario.startswith("review-held-") and kind == "none" and not (root / "recorded-separate").exists():
@@ -221,6 +232,9 @@ def stub(name):
             del result["answer"]
         if scenario == "missing-nested":
             result["task"] = {}
+        if "--claim" in args:
+            with (root / "calls").open("a") as log:
+                log.write(json.dumps(["claim-reply", str(Path.cwd()), result]) + "\n")
     if command == "done":
         result = {"outcomes": [{"task_id": "FID-123abc", "status": "waiting", "refusal": {"code": "done-not-merged"}},
                                {"task_id": "FID-456abc", "status": "completed", "completion": {"task_id": "FID-456abc"}},
@@ -261,7 +275,7 @@ def stub(name):
             result["rounds"] = [{"id": "RND-123abc", "handoff_id": "HOF-123abc", "stream": "primary", "profiles": ["code"],
                                  "verdict": "CHANGES", "current": True, "findings": [finding]}]
         if args[1]=="record":
-            assert scenario == "judge" or scenario in DISPOSITION_SCENARIOS or scenario in REVIEW_SCENARIOS
+            assert scenario in ("judge", "judge-held") or scenario in DISPOSITION_SCENARIOS or scenario in REVIEW_SCENARIOS
             review_input = json.loads(Path(args[args.index("--input") + 1]).read_text())
             with (root / "calls").open("a") as log:
                 log.write(json.dumps(["review-input", str(Path.cwd()), review_input]) + "\n")
@@ -274,8 +288,8 @@ def stub(name):
                     print(json.dumps({"contract_version": "fid-cli.v2", "ok": False, "operation": operation,
                                       "error": {"code": "invalid-argument", "retryable": False}}), file=sys.stderr)
                     sys.exit(2)
-            (root / ("judged" if scenario == "judge" else "reviewed")).touch()
-            result={"round":{"id":"RND-456def","task_id":"FID-123abc","handoff_id":"HOF-123abc","stream":review_input["stream"],"profiles":["merge"] if scenario=="judge" else ["code"],"verdict":"","findings":[],"sealed":True}}
+            (root / ("judged" if review_input["stream"] == "judge" else "reviewed")).touch()
+            result={"round":{"id":"RND-456def","task_id":"FID-123abc","handoff_id":"HOF-123abc","stream":review_input["stream"],"profiles":["merge"] if review_input["stream"]=="judge" else ["code"],"verdict":"","findings":[],"sealed":True}}
     if command == "finding":
         result = {"response": {"id": "FRS-123abc", "finding_id": "RND-123abc-1", "task_id": "FID-123abc", "handoff_id": "HOF-123abc",
                                "actor": "agent:sol-builder", "text": "Fixed in `abc123`.", "at": "2026-11-28T00:00:00Z"}}
