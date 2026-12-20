@@ -200,12 +200,65 @@ class Selftest(unittest.TestCase):
                         self.assertIn(actor, peeks[1], "recover the separate actor's live hold before looking for judge work")
 
     def test_review_claim_must_match_peek(self):
-        for changed in ("task", "handoff", "stream", "to-primary", "none"):
+        for changed in ("task", "handoff", "stream", "to-primary"):
             with self.subTest(changed=changed):
                 result, calls = self.run_loop("review-swap-" + changed, settings={"LOOP_SEPARATE_REVIEWER_ACTOR": "agent:sol-separate"})
                 self.assertNotEqual(result.returncode, 0, result.stdout)
-                self.assertIn("work selection changed roles" if changed == "none" else "work selection changed task, hand-off or stream", result.stderr)
+                self.assertIn("work selection changed task, hand-off or stream", result.stderr)
                 self.assertFalse(any(c[0] == "agent" for c in calls))
+                self.assertFalse(any(c[0] == "fid" and c[2][1] in ("heartbeat", "usage", "review") for c in calls))
+
+    def test_review_and_judge_claim_none_reconciles(self):
+        for role in ("review", "judge"):
+            with self.subTest(role=role):
+                result, calls = self.run_loop(role + "-swap-none", settings={"LOOP_SEPARATE_REVIEWER_ACTOR": "agent:sol-separate"})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn('none: {"kind": "review"}', result.stdout)
+                self.assertNotIn("loop stopped:", result.stderr)
+                claims = [c[2] for c in calls if c[0] == "fid" and "--claim" in c[2]]
+                self.assertEqual(len(claims), 1)
+                self.assertIn("agent:sol-" + ("reviewer" if role == "review" else "judge"), claims[0])
+                commands = [c[2][1] for c in calls if c[0] == "fid"]
+                self.assertEqual(commands.count("done"), 2)
+                self.assertEqual(commands[-2:], ["done", "status"])
+                self.assertFalse(any(c[0] == "agent" for c in calls))
+                self.assertFalse(set(commands) & {"heartbeat", "usage", "review", "park", "backup"})
+
+    def test_review_restart_rejects_changed_model(self):
+        for actor in (None, "agent:sol-separate"):
+            for stream in ("primary", "separate"):
+                with self.subTest(actor=actor, stream=stream):
+                    settings = {"LOOP_REVIEWER_MODEL": "openai/gpt-6.3-astra",
+                                "LOOP_SEPARATE_REVIEWER_MODEL": "openai/gpt-6.2-sol",
+                                "LOOP_SEPARATE_REVIEWER_ACTOR": actor}
+                    setting = "LOOP_" + ("REVIEWER" if stream == "primary" else "SEPARATE_REVIEWER") + "_MODEL"
+                    result, calls = self.run_loop("review-held-" + stream, settings=settings, held_model="openai/gpt-6.1-sol")
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertIn("review hold RCL-held uses model 'openai/gpt-6.1-sol'", result.stderr)
+                    self.assertIn(setting + " selects " + repr(settings[setting]), result.stderr)
+                    self.assertIn("restart with " + setting + "='openai/gpt-6.1-sol'", result.stderr)
+                    self.assertIn("let the hold lapse", result.stderr)
+                    claims = [c[2] for c in calls if c[0] == "fid" and "--claim" in c[2]]
+                    self.assertEqual(len(claims), 1)
+                    self.assertEqual(claims[0][claims[0].index("--model") + 1], settings[setting])
+                    self.assertFalse(any(c[0] == "agent" for c in calls))
+                    self.assertFalse(any(c[0] == "fid" and c[2][1] in ("heartbeat", "usage", "review", "park") for c in calls))
+
+    def test_judge_claim_must_match_peek(self):
+        for changed in ("task", "handoff"):
+            with self.subTest(changed=changed):
+                result, calls = self.run_loop("judge-swap-" + changed, settings={
+                    "LOOP_SEPARATE_REVIEWER_ACTOR": "agent:sol-separate",
+                    "LOOP_SEPARATE_REVIEWER_MODEL": "openai/gpt-6.2-sol",
+                    "LOOP_SEPARATE_REVIEWER_COMMAND": "agent --json --separate -m {model}",
+                    "LOOP_SEPARATE_REVIEWER_USAGE": "claude"})
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn("work selection changed task, hand-off or stream", result.stderr)
+                claims = [c[2] for c in calls if c[0] == "fid" and "--claim" in c[2]]
+                self.assertEqual(len(claims), 1)
+                self.assertIn("agent:sol-judge", claims[0])
+                self.assertEqual(claims[0][claims[0].index("--model") + 1], "openai/gpt-6.1-sol")
+                self.assertFalse(any(c[0] in ("agent", "gh") for c in calls))
                 self.assertFalse(any(c[0] == "fid" and c[2][1] in ("heartbeat", "usage", "review") for c in calls))
 
     def test_separate_actor_startup_guards(self):
@@ -463,7 +516,18 @@ class Selftest(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertTrue(any(c[0] == "fid" and c[2][1] == "next" for c in calls))
 
-    def run_loop(self, scenario, usage="codex", version_failure=False, usage_failure=False, default_fid=False, settings=None):
+    def test_empty_agent_commands_refused_at_startup(self):
+        for role in ("BUILDER", "REVIEWER", "JUDGE", "SEPARATE_REVIEWER"):
+            for usage in ("codex", "claude", "none"):
+                for command in ("", " \t\n", "''"):
+                    with self.subTest(role=role, usage=usage, command=command):
+                        setting = "LOOP_" + role + "_COMMAND"
+                        result, calls = self.run_loop("none", settings={setting: command, "LOOP_" + role + "_USAGE": usage})
+                        self.assertNotEqual(result.returncode, 0, result.stdout)
+                        self.assertIn(setting + " must name an executable", result.stderr)
+                        self.assertEqual(calls, [], "empty commands must fail before fid, gh or agents run")
+
+    def run_loop(self, scenario, usage="codex", version_failure=False, usage_failure=False, default_fid=False, settings=None, held_model=None):
         with tempfile.TemporaryDirectory(prefix="fid-loop-selftest-") as tmp:
             root = Path(tmp) / "build"
             root.mkdir()
@@ -512,7 +576,7 @@ class Selftest(unittest.TestCase):
                 if stream == "separate":
                     actor = env.get("LOOP_SEPARATE_REVIEWER_ACTOR", actor)
                     model = env.get("LOOP_SEPARATE_REVIEWER_MODEL", model)
-                (root / ".git/RCL-held").write_text(json.dumps({"actor": actor, "model": model, "stream": stream, "hold": "RCL-held"}))
+                (root / ".git/RCL-held").write_text(json.dumps({"actor": actor, "model": model if held_model is None else held_model, "stream": stream, "hold": "RCL-held"}))
             # The caller or project check owns the watchdog for the self-test.
             # A per-scenario wall-clock budget flakes when other work uses CPU.
             result = subprocess.run([sys.executable, str(SOURCE / "loop.py")], cwd=root, env=env,

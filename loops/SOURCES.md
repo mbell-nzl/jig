@@ -12,6 +12,7 @@
 | jig v0.1.0: `loops/loop.py` | `6ae2ef98d9f4e2851b9f12c1960043a22f46f64f` | MIT; jig's root `LICENSE` | Fix rounds 3–5: captured requests into `selftest_leftovers_v010.json` using the unmodified parser and filer with a fid-domain stub. Twenty-six named compatible cases and four decided line-break exceptions keep full requests. The unchanged 883 accepted generated reports record completion, exemption, request counts and SHA-256 digests: 876 completed reports require exact requests; seven interrupted filings compare completed-task prefixes. No legacy code runs in the shipped test. |
 | jig: `docs/briefs/review-models.md` | `91aa224` | MIT; jig's root `LICENSE` | v0.1.2: four independent separate-reviewer settings, startup validation and claim identity checks. This is the reference for fid's later copy. |
 | fid: `internal/doneeval/reviews.go`, `internal/reviewrecord/admission.go`, `internal/next/review.go`, `internal/next/order.go` and `internal/next/next.go` | `24ddab08d9d8a0dfa3540418c372ce338f48b364` | MIT; fid's root `LICENSE` | Read on 2026-12-20: one due stream per task; separate sessions may share an actor; a live review claim is reused for its actor and makes the worktree wait for other actors. Used these rules for routing and restart tests; copied no Go code. |
+| fid: `internal/next/review.go`, `internal/next/next.go`, `internal/usagerecord/parse.go` and `internal/usagerecord/parse_test.go` | `24ddab08d9d8a0dfa3540418c372ce338f48b364` | MIT; fid's root `LICENSE` | Fix round 1: reused review holds return their original model; check it before running. Claude result usage requires both cache counters; corrected the process fixture. Copied no Go code. |
 
 fid's source checkout is `/home/mark/projects/fid`. The original copied
 source paths were clean when read on 2026-12-14. Its loop's last changing commit was
@@ -126,6 +127,9 @@ for claiming and running. When a live separate hold makes the reviewer peek
 wait, an extra peek as the separate actor recovers it. A restart reuses the
 hold and runs a fresh session, as for a primary reviewer. Claimed review and
 judge work must match the peek's task, hand-off and stream before launch.
+Their hold's stored model must also match the selected model before any
+heartbeat, launch or recording. A claim returning no work reconciles and
+exits cleanly. Startup refuses empty commands for every usage format.
 The reviewer prompt and separate-context filter are unchanged. Process
 tests cover both streams, individual fallbacks, usage attribution, held
 reviews, invalid settings and changed claims. The README documents the

@@ -238,7 +238,10 @@ group, even after its leader has exited, park the build hold as interrupted,
 back up and exit nonzero. The next
 run resumes that work in its original worktree. Review holds lapse freely;
 `park` is for build holds. A restart with a live review hold reuses that hold
-and reruns the review in a fresh session. If the separate actor differs, the
+and reruns the review in a fresh session if its stored model matches the
+selected model. A mismatch stops before heartbeat, launch or recording:
+restart with the hold's model or let the hold lapse before using the new
+model. If the separate actor differs, the
 loop also peeks as that actor when the review worktree is waiting for review,
 so it can recover a held separate review. Parking and backup failures are
 printed separately.
@@ -284,7 +287,8 @@ review round and usage attribution. A claim that differs from the peek in
 task, hand-off or stream stops the loop before launching an agent.
 
 Before any fid call, the loop validates the builder, reviewer, separate
-reviewer and judge settings. When a role's `LOOP_*_USAGE` is `codex` (the default), its
+reviewer and judge settings. Every `LOOP_*_COMMAND` must name an executable,
+regardless of usage format. When a role's `LOOP_*_USAGE` is `codex` (the default), its
 `LOOP_*_COMMAND` must include a separate `--json` argument, including commands
 that invoke wrappers. A missing flag stops startup with both setting names
 and the required flag, before any work is claimed. The `claude` and `none`

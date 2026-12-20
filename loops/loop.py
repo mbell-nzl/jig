@@ -287,6 +287,8 @@ def agent_settings(role):
     prefix = "LOOP_" + role.upper()
     fallback = "LOOP_REVIEWER" if role == "separate_reviewer" else prefix
     command = shlex.split(os.getenv(prefix + "_COMMAND", os.getenv(fallback + "_COMMAND", "codex exec --json -m {model} --add-dir {git_dir} --add-dir {common_dir} --add-dir {output_dir} -")))
+    if not command or not command[0].strip():
+        raise ValueError(f"{prefix}_COMMAND must name an executable")
     usage_format = os.getenv(prefix + "_USAGE", os.getenv(fallback + "_USAGE", "codex"))
     if usage_format not in ("codex", "claude", "none"):
         raise ValueError(f"invalid {role} usage format: {usage_format}")
@@ -393,14 +395,17 @@ def main():
         cwd, actor, model = review if is_review else build, actors[role_index], models[role_index]
         if role == "reviewer" and peek["review"]["stream"] == "separate": actor, model = separate_actor, separate_model
         work = next_work(cwd, actor, model, True)
-        if (work["kind"] in ("review", "judge")) != is_review or is_review and work["kind"] != peek["kind"]:
-            raise RuntimeError(f"work selection changed roles: {work!r}")
-        if is_review and (work["task"]["id"], work["review"]["handoff"]["id"], work["review"]["stream"]) != (peek["task"]["id"], peek["review"]["handoff"]["id"], peek["review"]["stream"]):
-            raise RuntimeError(f"work selection changed task, hand-off or stream: peek={peek!r}; claim={work!r}")
         if work["kind"] == "none":
             print("none:", json.dumps(work["waiting"]), flush=True)
             done(build, actors[0])
             return
+        if (work["kind"] in ("review", "judge")) != is_review or is_review and work["kind"] != peek["kind"]:
+            raise RuntimeError(f"work selection changed roles: {work!r}")
+        if is_review and (work["task"]["id"], work["review"]["handoff"]["id"], work["review"]["stream"]) != (peek["task"]["id"], peek["review"]["handoff"]["id"], peek["review"]["stream"]):
+            raise RuntimeError(f"work selection changed task, hand-off or stream: peek={peek!r}; claim={work!r}")
+        if is_review and work["hold"]["model"] != model:
+            model_setting = "LOOP_" + ("SEPARATE_REVIEWER" if role == "reviewer" and work["review"]["stream"] == "separate" else role.upper()) + "_MODEL"
+            raise RuntimeError(f"review hold {work['hold']['id']} uses model {work['hold']['model']!r}, but {model_setting} selects {model!r}; restart with {model_setting}={work['hold']['model']!r} or let the hold lapse before retrying with the selected model")
         hold = ["--hold", work["hold"]["id"], "--actor", actor]
         ACTIVE = (cwd, hold, is_review)
         output = Path(run(build, "git", "rev-parse", "--absolute-git-dir")) / "fid-loop/runs" / uuid.uuid4().hex

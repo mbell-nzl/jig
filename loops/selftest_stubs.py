@@ -8,7 +8,8 @@ import sys
 ANSWER_SCENARIOS = ("answers-missing", "answers-invalid", "answer-refused", "answer-wrong-operation", "answer-missing-field", "answer-before-check", "answer-other-actor")
 DISPOSITION_SCENARIOS = ("review-mixed", "review-closed", "review-open", "review-empty", "review-omitted", "review-unknown")
 HEARTBEAT_SCENARIOS = ("heartbeat", "slow-heartbeat", "initial-heartbeat")
-JUDGE_SCENARIOS = ("judge", "judge-pr-failure", "judge-pr-invalid")
+JUDGE_SCENARIOS = ("judge", "judge-pr-failure", "judge-pr-invalid",
+                   "judge-swap-task", "judge-swap-handoff", "judge-swap-none")
 REVIEW_SCENARIOS = ("review-streams", "review-held-primary", "review-held-separate",
                     "review-swap-task", "review-swap-handoff", "review-swap-stream", "review-swap-to-primary", "review-swap-none")
 READY_TASKS = {
@@ -72,7 +73,7 @@ def stub(name):
         context = json.loads(Path(os.environ["LOOP_CONTEXT"]).read_text()) if scenario in REVIEW_SCENARIOS else None
         stream = context["work"]["review"]["stream"] if context else None
         usage_format = os.getenv("LOOP_SEPARATE_REVIEWER_USAGE", os.environ["LOOP_REVIEWER_USAGE"]) if stream == "separate" else os.environ["LOOP_REVIEWER_USAGE"]
-        print(json.dumps({"type": "result", "usage": {"input_tokens": 10, "output_tokens": 2}}) if context and usage_format == "claude" else
+        print(json.dumps({"type": "result", "usage": {"input_tokens": 10, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0, "output_tokens": 2}}) if context and usage_format == "claude" else
               json.dumps({"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":2,"reasoning_output_tokens":0}}), flush=True)
         print("stderr diagnostic", file=sys.stderr)
         if context:
@@ -165,6 +166,8 @@ def stub(name):
                 if args[args.index("--actor") + 1] != held["actor"]: kind = "none"
         if scenario == "role-change":
             kind = "new" if "--claim" in args or Path.cwd().name == "build" else "review"
+        if scenario in ("review-swap-none", "judge-swap-none") and "--claim" in args:
+            kind = "none"
         result = {"kind": kind, "task": {"id": "FID-123abc"} if kind in ("new", "rework") else None,
                   "hold": {"id": "HLD-123abc"} if kind in ("new", "rework") and "--claim" in args else None,
                   "waiting": {"kind": "waiting-for-you"} if kind == "none" else None, "answer": None}
@@ -184,17 +187,24 @@ def stub(name):
                              "stream": result["review"]["stream"], "hold": result["hold"]["id"]}
                     claim_path = root / result["hold"]["id"]
                     if claim_path.exists():
-                        assert json.loads(claim_path.read_text()) == claim, "reuse the existing hold unchanged"
+                        stored = json.loads(claim_path.read_text())
+                        assert all(stored[key] == claim[key] for key in ("actor", "stream", "hold")), "reuse the existing hold unchanged"
+                        claim = stored
                     else:
                         claim_path.write_text(json.dumps(claim))
+                    result["hold"]["model"] = claim["model"]
             if kind=="judge" or scenario in DISPOSITION_SCENARIOS or scenario in REVIEW_SCENARIOS:
                 result["review"]["handoff"]["head"]=subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
                 result["review"]["handoff"]["pr"]=JUDGE_PR["url"]
-                if "--claim" in args and scenario not in REVIEW_SCENARIOS:result["hold"]={"id":"RCL-123abc"}
+                if "--claim" in args and scenario not in REVIEW_SCENARIOS:
+                    result["hold"] = {"id": "RCL-123abc", "model": args[args.index("--model") + 1]}
+            if kind == "judge" and "--claim" in args:
+                if scenario == "judge-swap-task": result["task"]["id"] = "FID-other"
+                if scenario == "judge-swap-handoff": result["review"]["handoff"]["id"] = "HOF-other"
         if scenario.startswith("review-held-") and kind == "none" and not (root / "recorded-separate").exists():
             result["waiting"] = {"kind": "review", "task_id": "FID-123abc"}
-        if scenario == "review-swap-none" and "--claim" in args:
-            result.update(kind="none", task=None, hold=None, review=None, waiting={"kind": "review"})
+        if scenario in ("review-swap-none", "judge-swap-none") and "--claim" in args:
+            result["waiting"] = {"kind": "review"}
         if scenario == "none-task":
             result["task"] = {"id": "FID-123abc"}
         if scenario == "none-hold":
@@ -283,7 +293,12 @@ def stub(name):
             sys.exit(2)
         stdout = Path(args[args.index("--tool-output") + 1]).read_text()
         assert "stderr diagnostic" not in stdout
-        assert json.loads(stdout)["type"] == ("result" if scenario in REVIEW_SCENARIOS and args[args.index("--tool") + 1] == "claude" else "turn.completed")
+        parsed = json.loads(stdout)
+        if scenario in REVIEW_SCENARIOS and args[args.index("--tool") + 1] == "claude":
+            assert parsed["type"] == "result"
+            assert parsed["usage"] == {"input_tokens": 10, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0, "output_tokens": 2}
+        else:
+            assert parsed["type"] == "turn.completed"
         if scenario in REVIEW_SCENARIOS:
             claim = json.loads((root / args[args.index("--hold") + 1]).read_text())
             assert claim["actor"] == args[args.index("--actor") + 1]
