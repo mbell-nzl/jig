@@ -217,6 +217,35 @@ class Selftest(unittest.TestCase):
         record = next(c[2] for c in calls if c[0] == "fid" and c[2][1:3] == ["review", "record"])
         self.assertEqual(Path(record[record.index("--input") + 1]).name, "review-input.json")
 
+    def test_review_input_links_preserve_original_output(self):
+        review = reviewer_input("review-empty")
+        review["purpose"] = "Preserve the agent's café review."
+        raw = json.dumps(review, ensure_ascii=False, indent=2).replace("\n", "\r\n") + "\r\n"
+        selected = {"actor": "agent:astra-reviewer", "model": "openai/gpt-6.3-astra"}
+        expected = {**review, "reviewer": {**review["reviewer"], **selected}}
+        for link in ("hard", "symlink"):
+            with self.subTest(link=link):
+                def inspect_runs(runs):
+                    outputs = list(runs.iterdir())
+                    self.assertEqual(len(outputs), 1)
+                    original = outputs[0] / "review.json"
+                    prepared = outputs[0] / "review-input.json"
+                    self.assertEqual(original.read_bytes(), raw.encode("utf-8"))
+                    self.assertFalse(prepared.is_symlink())
+                    self.assertFalse(prepared.samefile(original))
+                    self.assertEqual(json.loads(prepared.read_bytes()), expected)
+                settings = {"LOOP_REVIEWER_" + key.upper(): value for key, value in selected.items()}
+                settings["STUB_REVIEW_INPUT_LINK"] = link
+                result, calls = self.run_loop("review-empty", usage="none", review_text=raw,
+                                              inspect_runs=inspect_runs, settings=settings)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("none:", result.stdout)
+                self.assert_attribution_replacement(result, review["reviewer"], selected)
+                self.assertEqual([c[2] for c in calls if c[0] == "review-input"], [expected])
+                records = [c[2] for c in calls if c[0] == "fid" and c[2][1:3] == ["review", "record"]]
+                self.assertEqual(len(records), 1)
+                self.assertEqual(Path(records[0][records[0].index("--input") + 1]).name, "review-input.json")
+
     def test_review_stream_settings(self):
         primary = {"actor": "agent:astra-reviewer", "model": "openai/gpt-6.3-astra",
                    "command": "agent --json --primary -m {model}", "usage": "codex"}

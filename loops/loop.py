@@ -277,7 +277,9 @@ def record_review(cwd, actor, model, task_id, path, stream, key):
         if len(pending) != len(review_input["dispositions"]):
             review_input["dispositions"] = pending
     input_path = path.with_name("review-input.json")
-    input_path.write_text(json.dumps(review_input, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    input_path.unlink(missing_ok=True)
+    with input_path.open("x", encoding="utf-8") as prepared:
+        prepared.write(json.dumps(review_input, ensure_ascii=False, separators=(",", ":")))
     return fid(cwd, "review", "record", task_id, "--input", str(input_path), "--actor", actor, "--idempotency-key", key)
 def verify_epics(cwd, actor, status):
     for item in status["needs_you"]:

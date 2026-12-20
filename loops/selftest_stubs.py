@@ -81,7 +81,13 @@ def stub(name):
               json.dumps({"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":2,"reasoning_output_tokens":0}}), flush=True)
         print("stderr diagnostic", file=sys.stderr)
         if (root / "stub-review.json").exists():
-            Path(os.environ["LOOP_REVIEW"]).write_bytes((root / "stub-review.json").read_bytes())
+            review_path = Path(os.environ["LOOP_REVIEW"])
+            review_path.write_bytes((root / "stub-review.json").read_bytes())
+            input_path = review_path.with_name("review-input.json")
+            if os.getenv("STUB_REVIEW_INPUT_LINK") == "hard":
+                os.link(review_path, input_path)
+            elif os.getenv("STUB_REVIEW_INPUT_LINK") == "symlink":
+                input_path.symlink_to(review_path.name)
             (root / "review-output").touch()
             return
         if context:
