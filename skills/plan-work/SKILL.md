@@ -38,7 +38,8 @@ epic validations.
 Check criteria and validations wherever they live.
 
 - Each criterion has an action and an observable pass result.
-- Each task lists likely paths and a risk level justified against them.
+- For each task, the plan lists likely paths and justifies the risk level
+  against them.
 - Enabling refactoring comes first; a wide rename adds the new name,
   moves callers, then removes the old name.
 - Each slice leaves checks passing, with blockers enforcing the order.
@@ -64,10 +65,12 @@ Before filing, confirm flags with `fid issue create --help`, `fid link add --hel
 `fid issue ac add --help`, `fid epic validation add --help` and
 `fid epic approve --help`.
 
-The fid issue is the tracker. Use `fid issue create` for the epic and tasks;
-put task outcomes, likely paths and lane reasons in their summaries. Give
-tasks their epic, lane and sequence. Set `--spec-md` only when there is a
-brief; simple tasks use the epic brief if present. Read policy from the
+The fid issue is the tracker. Use `fid issue create` for the epic and tasks.
+Give each task a summary of at most 500 characters in plain words saying
+what is wrong, why it matters and what would change. Put likely paths and
+lane reasons in the plan shown at hand-over. Give tasks their epic, lane
+and sequence. Set `--spec-md` only when there is a brief; simple tasks
+use the epic brief if present. Read policy from the
 committed `.fid.toml` at local `origin/<default branch>`. Set the lane at
 least to the highest floor across likely paths: configured path floors; Assured for `.fid.toml`,
 `.github/workflows/**` and every check's `defined_by` paths; Standard for

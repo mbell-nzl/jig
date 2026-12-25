@@ -5,8 +5,8 @@ there is no tracker ID.
 
 With a tracker, omit Status, Approval, Blocked by, Risk, Criteria and
 How we'll know it worked from the briefs. Keep likely paths and risk reasons
-on the tasks. Use "Slices" with only IDs and titles. Refer to tracker criteria
-by ID or reference in a task brief's test mapping.
+in the plan shown at hand-over. Use "Slices" with only IDs and titles.
+Refer to tracker criteria by ID or reference in a task brief's test mapping.
 
 After a task is done or an epic closes, move lasting material to the
 project's specs or decisions and delete its brief in a later docs change.
