@@ -7,8 +7,8 @@ description: Use when implementing one task, feature or fix. Not for questions, 
 
 ## Stay within the task
 
-Read the project's `AGENTS.md`, brief, criteria and named sources before
-editing. Identify the promised behaviours, risk level and
+Read the project's `AGENTS.md`, task criteria, any brief and named sources
+before editing. Identify the promised behaviours, risk level and
 required checks. Keep one task in one PR; ask for a split if it won't fit.
 When an unsettled product or design decision blocks you, stop and ask in
 the project's way as early as you see it coming. Put discoveries outside

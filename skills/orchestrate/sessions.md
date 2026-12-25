@@ -2,6 +2,8 @@
 
 Read this before writing a session's prompt. Fill in every `<…>`, and give
 paths in a prompt as absolute paths.
+For tracked tasks, include the task's tracker record in the prompt. If
+there is no brief, omit its path, read-first list and contents.
 
 ## Where things go
 
