@@ -160,6 +160,11 @@ It belongs in Mark's **orchestration doc**, under Sessions.
   lanes. Source 8 records that report; v0.1.1 clarifies the loop's review
   ownership and the filing-time lane raise. The fix's live use follows
   kauri's upgrade.
+- 2026-12-27: fid had GPT-6.3 Astra read two draft plans cold. Both plans
+  changed for the better, but one task still failed eight reviews after
+  three reads, one of which had raised a point it later needed. Hence step 2's
+  read for riskier epics only, with every point answered. As reported by
+  fid's orchestrator; see `docs/briefs/plan-sizing.md`.
 
 ## Notice
 

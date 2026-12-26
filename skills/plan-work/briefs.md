@@ -33,7 +33,8 @@ several tasks share. Omit the section if there are none.>
 ## Slices, in order
 <For each task: name or ID, what it delivers, blocked by (or none),
 likely paths, risk level and why, criteria with how each is checked,
-and a task-brief link only when needed.>
+why it stays whole if unusually large, and a task-brief link only when
+needed.>
 
 ## How we'll know it worked
 <Numbered validations of the whole epic's outcome, using the fields below.>
@@ -90,7 +91,9 @@ brief to the person instead of guessing.
 
 ## Approved design
 <Label proposed until approval. Record the chosen behaviour, interfaces,
-constraints and interacting rules. Link existing decisions for reasons.>
+constraints and interacting rules. Where behaviour can fail, link the
+project's rule and give this task's results and exceptions. Link existing
+decisions for reasons.>
 
 ## Criteria
 <Observable outcomes, each with an action and pass result.>
