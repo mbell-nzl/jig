@@ -14,6 +14,8 @@
 | 8 | Orchestrator's `file-pretrial-epics.sh`, the local filing example named in the brief | Unversioned; SHA-256 `8465ce48d512f3ff7345e6c307e9e3cc88dfa0b8ed9dc4ef7a5d23b32a2470de` | No licence stated; consulted only, no script text or code copied |
 | 9 | jig: `docs/briefs/kauri-fixes.md`, recording kauri's Phase 0R report and Mark's decisions of 2026-12-18 | `eed61de1c8c48f850e3dd8df839f936535a8f621` | MIT; jig's root `LICENSE` |
 | 10 | fid: `docs/reset/2026-10-31-reset-decisions.md`, Work model and item 8 of What `done` requires | `b9d41d8963af28724a5c1cd00a3ca214e67b4502` | MIT; fid's root `LICENSE` |
+| 11 | jig: `docs/briefs/one-home.md`, recording Mark's decision of 2026-12-26; `AGENTS.md`, existing `plan-work`, `build`, `orchestrate`, `catch-up` and `review-*` skills | `a2da575d43e78507e06f55485583783e49253704` | MIT; jig's root `LICENSE` |
+| 12 | fid: `docs/specs/06_DESIGN_PLAN_CLI.md`, typed links, and local CLI help for issue creation, links, criteria, validations and epic approval | `ee1f050eb5e9e6721c3bb3f4616ec56300406aa3` (spec); `f59deab8db32` (CLI revision) | MIT; fid's root `LICENSE` |
 
 Read on 2026-12-14. `external/` means the documented checkout at
 `/home/mark/projects/external`: `mattpocock-skills`, `osmani-agent-skills`,
@@ -34,6 +36,7 @@ identifies the bytes read; it has no source commit to report.
 | Task handoff and validations | 2, 7 | Kept risk justified by paths, read-first lists, explicit design, criteria, behaviour-to-test mappings and bounded scope. Kept observable epic assertions, both sides of conditions, a checker, pass result and retained evidence. Replaced V1's phase contracts, mandatory task packs and fixed template paths with epic validations and selective briefs; `build` owns test quality. Docs promises use document checks or comparison recipes. |
 | Filing with fid | 2, 8 | Learned the epic/task/criterion filing order, lane and sequence fields, spec links, returned IDs and retry keys from the local example. Wrote guidance from fid's documented commands and confirmed current flags using `--help`; copied no script implementation. Added epic validations and handed approval to the person. Human verifiers use project-relative recipes; lane floors and named check verifiers use the committed default-branch policy. Included Assured check-definition paths and Standard unmatched ordinary paths from the config spec. |
 | Docs-only lanes (v0.1.1) | 9, 10, read 2026-12-18; the fid file was clean; clarified by Astra's reconciled fix-round review supplied the same day | A docs-only task with a configured Routine floor gets no code review. Raise it to Standard at filing when specs, security or quality rules, or runbooks change what the project does, so fid schedules a review against the brief. A higher floor stands. Mark permits raising a lane; only the person lowers it. This addresses kauri's extra reviews around the loop while preserving higher path floors. |
+| One home for plan fields | 11, 12, read 2026-12-26 | Put task fields and epic validations in the tracker to avoid drift. Make epic briefs optional with a tracker, using the same full template when there is none. Retire completed briefs in later docs changes. Keep the approval and brief-merge gates. Confirm the fid filing commands from local help and the link relation from the spec. Make brief reading and prompt contents conditional in `build` and `orchestrate` so a task without a brief can still be built and reviewed. |
 
 Author tooling: used the installed `skill-creator` guidance for progressive
 disclosure and its frontmatter validator. It supplied no redistributed
@@ -50,6 +53,10 @@ template or script. No dependency or executable helper is added here.
 - 2026-12-18: source 9 records kauri's Routine-review friction that led to
   this lane guidance. This is evidence for the change, not a live trial of
   the revised planning skill.
+- 2026-12-26: author walkthrough of the invented `sprig list --done` plan
+  with and without a tracker, including an optional shared-design brief.
+  The tracked plan keeps its task fields and epic validation on the tracker;
+  the untracked plan keeps the full brief. No live project trial.
 
 ## Notices
 

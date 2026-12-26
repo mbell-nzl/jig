@@ -1,7 +1,16 @@
 # Brief shapes
 
-Read before writing an epic or task brief. Replace the prompts with the
-project's facts. Use a stable local name when there is no tracker ID.
+Replace the prompts with the project's facts. Use a stable local name when
+there is no tracker ID.
+
+With a tracker, omit Status, Approval, Blocked by, Risk, Criteria and
+How we'll know it worked from the briefs. Keep likely paths and risk reasons
+in the plan shown at hand-over. Use "Slices" with only IDs and titles.
+Refer to tracker criteria by ID or reference in a task brief's test mapping.
+
+After a task is done or an epic closes, move lasting material to the
+project's specs or decisions and delete its brief in a later docs change.
+Reviewers need it in the work PR. Git keeps the old version.
 
 ## Epic: `docs/briefs/<epic>.md`
 
@@ -16,6 +25,10 @@ Status: Draft, awaiting <person>'s approval.
 
 ## Why
 <Who needs this, what is wrong today, and why this outcome matters.>
+
+## Design and shared limits
+<With a tracker only: the design, reasons for choices and constraints that
+several tasks share. Omit the section if there are none.>
 
 ## Slices, in order
 <For each task: name or ID, what it delivers, blocked by (or none),
@@ -51,8 +64,8 @@ command or recipe path, and its pass result; mark it planned until it exists.
 
 For decision tasks, replace delivery criteria with the question to settle,
 what blocks it, and where the agreed answer and reason must be recorded.
-Keep questions not yet sharp enough to ticket under Open decisions
-in the epic. The decision-only plan stays awaiting those answers; it must
+Keep questions not yet sharp enough to ticket under Open decisions in the
+epic brief. The decision-only plan stays awaiting those answers; it must
 not imply that building is ready.
 
 ## Task: `docs/briefs/<task>.md`, only when needed
@@ -64,7 +77,7 @@ tests below; that skill owns test quality and the builder's test procedure.
 # Brief: <task and title>
 
 Approval: awaiting <person>; after approval, record who, when and reference.
-Epic: <name and link to its brief>. Blocked by: <tasks or none>.
+Epic: <name and link to its brief, if any>. Blocked by: <tasks or none>.
 Risk: <level and why, including the likely paths that require it>.
 Stop and ask when unsure; bring an unsettled choice or a conflict with this
 brief to the person instead of guessing.

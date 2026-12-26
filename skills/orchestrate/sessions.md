@@ -2,6 +2,9 @@
 
 Read this before writing a session's prompt. Fill in every `<…>`, and give
 paths in a prompt as absolute paths.
+For tracked tasks, include the task's tracker record in the prompt. If
+there is no brief, omit all references to it from the prompt and
+accompanying text, including its path, read-first list and contents.
 
 ## Where things go
 
@@ -37,8 +40,8 @@ When you're done:
 2. Write the PR's title and description to <folder>/pr.md. Its first line
    is `# <title>`; the rest is the description the build skill asks for.
 
-If the brief is unclear, or the work would change a decision it records,
-don't guess. Commit what you have, write the question to
+If the task or any brief is unclear, or the work would change a recorded
+decision, don't guess. Commit what you have, write the question to
 <folder>/question.md, say so in pr.md, and stop.
 ```
 

@@ -9,14 +9,19 @@ description: Plan a feature or break an understood goal into ordered tasks, brie
 
 Read the project's rules, agreed goal, decisions, relevant code, checks and
 `verify-<app>` feature map, if present. Read
-[own-words](../own-words/SKILL.md) to restate the goal in the epic brief.
+[own-words](../own-words/SKILL.md) to restate the goal.
 List constraints and unresolved decisions.
 
 ## 2. Write the epic and tasks
 
-Read [briefs.md](briefs.md) before writing `docs/briefs/<epic>.md` for every
-epic. Keep simple tasks there; write a task brief only when criteria cannot
-carry a design choice, risky work or interacting rules.
+Read [briefs.md](briefs.md) for the plan's fields. Follow the project's rules
+where they differ. With a tracker, keep each task's outcome, criteria, risk
+level or lane, order, blockers and status, and the epic's validations there.
+Use an epic brief for the goal and why, design and choices, shared limits
+and exclusions. Name each slice by ID and title only. Skip it if the tasks
+say everything. Without a tracker, write the full brief for every epic in
+`docs/briefs/<epic>.md`. Write a task brief only when criteria cannot carry
+a design choice, risky work or interacting rules.
 
 If decisions prevent slicing, write only decision tasks under the epic:
 questions, blockers and required answers. Skip step 3 and go to step 4 with
@@ -30,8 +35,11 @@ epic validations.
 
 ## 3. Check the plan
 
+Check criteria and validations wherever they live.
+
 - Each criterion has an action and an observable pass result.
-- Each task lists likely paths and a risk level justified against them.
+- For each task, the plan lists likely paths and justifies the risk level
+  against them.
 - Enabling refactoring comes first; a wide rename adds the new name,
   moves callers, then removes the old name.
 - Each slice leaves checks passing, with blockers enforcing the order.
@@ -44,37 +52,42 @@ Resolve gaps in the plan before handing it over.
 ## 4. Hand over
 
 Label drafts awaiting approval; record who approved only after they do.
-Commit the briefs on a branch and open a PR the project's way. Present the
-PR, brief paths, tasks, validations and open questions for the person's
-approval, with the exact merge command for that PR. Briefs must reach
-`main` before anyone builds from them. End at planning with both gates
+If there are briefs, commit them on a branch and open a PR the project's
+way. Present the tasks, validations and open questions for the person's
+approval, with the PR, brief paths and exact merge command if applicable.
+Say when no brief is needed. Before anyone builds, the person must approve
+the epic and any briefs must reach `main`. End at planning with both gates
 explicit.
 
 ## With fid
 
-Before filing, confirm flags with `fid issue create --help`,
+Before filing, confirm flags with `fid issue create --help`, `fid link add --help`,
 `fid issue ac add --help`, `fid epic validation add --help` and
 `fid epic approve --help`.
 
-Use `fid issue create` for the epic and tasks. Set `--spec-md` to each
-brief; simple tasks use the epic brief. Give tasks their epic, lane and
-sequence. Read policy from the committed `.fid.toml` at local
-`origin/<default branch>`. Set the lane at least to the highest floor
-across likely paths: configured path floors; Assured for `.fid.toml`,
+The fid issue is the tracker. Use `fid issue create` for the epic and tasks.
+Give each task a summary of at most 500 characters in plain words saying
+what is wrong, why it matters and what would change. Put likely paths and
+lane reasons in the plan shown at hand-over. Give tasks their epic, lane
+and sequence. Set `--spec-md` only when there is a brief; simple tasks
+use the epic brief if present. Read policy from the
+committed `.fid.toml` at local `origin/<default branch>`. Set the lane at
+least to the highest floor across likely paths: configured path floors; Assured for `.fid.toml`,
 `.github/workflows/**` and every check's `defined_by` paths; Standard for
 unmatched ordinary paths.
 When a docs-only task's configured floor is Routine, it gets no code review.
 Raise it to Standard when its content changes what the project does, such
 as specs, security or quality rules, or runbooks, so a reviewer checks it
-against the brief. A higher floor stands. Raising a lane is allowed; only
+against the task. A higher floor stands. Raising a lane is allowed; only
 the person lowers one.
-Use sequential scheduling to enforce the planned order.
+Use sequential scheduling to enforce the planned order and `fid link add`
+with `blocks` for other blockers.
 
 Add each task's criteria with `fid issue ac add`, and each epic validation
 with `fid epic validation add`. Use a `check:<name>` defined in that same
 policy, or `human` with a project-relative recipe for journeys or a
-person's pass. Use agent attribution and stable retry keys; retain IDs in
-the plan. Check filed records against the briefs.
+person's pass. Use agent attribution and stable retry keys. Check filed
+records against the intended plan.
 
 Give the person the filled command; they run it in their terminal:
 

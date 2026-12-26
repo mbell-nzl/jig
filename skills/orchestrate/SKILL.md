@@ -69,9 +69,9 @@ For work done outside the loop:
    when the doc's model and usage rules allow it; name a fresh same-model
    fallback in the review when they don't.
 2. Reconcile the reviews into one numbered list. Check each finding only
-   one reviewer raised against the code, brief and sources before listing
-   it or answering it. A disagreement, or a finding that needs the person's
-   decision, goes to them with both views and your pick.
+   one reviewer raised against the code, task, any brief and sources before
+   listing it or answering it. A disagreement, or a finding that needs the
+   person's decision, goes to them with both views and your pick.
 3. Post the round once, with `scripts/post-once.sh`.
 4. A fresh fix session fixes or answers each finding; push and post its
    response. Run another round when a major finding was raised or a fix
@@ -141,8 +141,8 @@ The orchestration doc gives each delegation a date, a scope and a prefix.
 - In projects without the loop, the person stops a delegated merge in
   flight by marking the PR draft.
   The merge script rechecks that state just before requesting the merge.
-- Ground a delegated answer in the brief and recorded decisions; pick the
-  more reversible option and flag it in your next report. An answer that
+- Ground a delegated answer in the task, any brief and recorded decisions;
+  pick the more reversible option and flag it in your next report. An answer that
   would change a recorded decision, a public interface or the data model
   goes to the person.
 - Approvals, waivers, lane reductions, risk changes and check changes are never
