@@ -34,7 +34,7 @@ several tasks share. Omit the section if there are none.>
 <For each task: name or ID, what it delivers, blocked by (or none),
 likely paths, risk level and why, criteria with how each is checked,
 why it stays whole if unusually large, and a task-brief link only when
-needed.>
+needed. End with how many PRs the person must merge.>
 
 ## How we'll know it worked
 <Numbered validations of the whole epic's outcome, using the fields below.>
@@ -65,6 +65,9 @@ command or recipe path, and its pass result; mark it planned until it exists.
 
 For decision tasks, replace delivery criteria with the question to settle,
 what blocks it, and where the agreed answer and reason must be recorded.
+Tell the person to run `/grill` (`$grill` in Codex) next, then stop. Read
+[grill](../grill/SKILL.md) when starting the interview. Return to planning
+after those decisions settle, before creating any build task.
 Keep questions not yet sharp enough to ticket under Open decisions in the
 epic brief. The decision-only plan stays awaiting those answers; it must
 not imply that building is ready.
@@ -91,9 +94,9 @@ brief to the person instead of guessing.
 
 ## Approved design
 <Label proposed until approval. Record the chosen behaviour, interfaces,
-constraints and interacting rules. Where behaviour can fail, link the
-project's rule and give this task's results and exceptions. Link existing
-decisions for reasons.>
+constraints and interacting rules. Where behaviour can fail, name the
+failures and expected results, or link the project's rule and give this
+task's exceptions. Link existing decisions for reasons.>
 
 ## Criteria
 <Observable outcomes, each with an action and pass result.>

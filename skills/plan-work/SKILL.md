@@ -23,11 +23,9 @@ say everything. Without a tracker, write the full brief for every epic in
 `docs/briefs/<epic>.md`. Write a task brief only when criteria cannot carry
 a design choice, risky work or interacting rules.
 
-If decisions prevent slicing, write only decision tasks under the epic:
-questions, blockers and required answers. Skip step 3 and go to step 4 with
-those tasks. Tell the person to run `/grill` (`$grill` in Codex) next, then
-stop. Read [grill](../grill/SKILL.md) when starting the interview. Return to
-planning after those decisions settle, before creating any build task.
+If decisions prevent slicing, write only decision tasks under the epic and
+hand them over as [briefs.md](briefs.md) says. Skip step 3 and go to step 4
+with those tasks.
 
 Otherwise, write small, independently verifiable slices, each fit for one
 builder session and one PR, including the work to prove it:

@@ -13,6 +13,7 @@
 | 7 | jig: `README.md` and `docs/briefs/consistency.md` | `dab44bcacac37eb0083b43a16b041c1969c3c426` | MIT (jig's root `LICENSE`) |
 | 8 | jig: `docs/briefs/kauri-fixes.md`, recording kauri's Phase 0R report and Mark's decisions of 2026-12-18 | `eed61de1c8c48f850e3dd8df839f936535a8f621` | MIT; jig's root `LICENSE` |
 | 9 | fid: `docs/reset/2026-10-31-reset-decisions.md`, Work model and item 8 of What `done` requires | `b9d41d8963af28724a5c1cd00a3ca214e67b4502` | MIT; fid's root `LICENSE` |
+| 10 | jig: `docs/briefs/plan-sizing.md`, the brief for step 2's plan read, and Mark's decision of 2026-12-27 | `9f879c5ad46319c1c9ab1a6266d972d6ff8d6f14` | MIT; jig's root `LICENSE` |
 
 Sources 4 to 6 are the documented checkouts under
 `/home/mark/projects/external`, and fid is at `/home/mark/projects/fid`;
@@ -164,7 +165,7 @@ It belongs in Mark's **orchestration doc**, under Sessions.
   changed for the better, but one task still failed eight reviews after
   three reads, one of which had raised a point it later needed. Hence step 2's
   read for riskier epics only, with every point answered. As reported by
-  fid's orchestrator; see `docs/briefs/plan-sizing.md`.
+  fid's orchestrator in its review of the proposal behind source 10.
 
 ## Notice
 

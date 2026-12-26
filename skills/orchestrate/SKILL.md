@@ -42,8 +42,9 @@ Plan with [plan-work](../plan-work/SKILL.md).
 
 For an epic with high-risk work or many dependent tasks, have a fresh,
 read-only session on a reviewing model read the plan before the person
-approves it. Give it the tasks, criteria, any brief, the project's rules and
-the relevant code, but not the planning conversation. Ask what a builder
+approves it. Give it the epic's goal and validations, the tasks and their
+criteria, any brief, the project's rules and the relevant code, but not the
+planning conversation. Ask what a builder
 would have to guess, what to split or join, and what would be unsafe between
 tasks. Answer every point, and show the person the answers with the plan.
 

@@ -16,7 +16,7 @@
 | 10 | fid: `docs/reset/2026-10-31-reset-decisions.md`, Work model and item 8 of What `done` requires | `b9d41d8963af28724a5c1cd00a3ca214e67b4502` | MIT; fid's root `LICENSE` |
 | 11 | jig: `docs/briefs/one-home.md`, recording Mark's decision of 2026-12-26; `AGENTS.md`, existing `plan-work`, `build`, `orchestrate`, `catch-up` and `review-*` skills | `a2da575d43e78507e06f55485583783e49253704` | MIT; jig's root `LICENSE` |
 | 12 | fid: `docs/specs/06_DESIGN_PLAN_CLI.md`, typed links, and local CLI help for issue creation, links, criteria, validations and epic approval | `ee1f050eb5e9e6721c3bb3f4616ec56300406aa3` (spec); `f59deab8db32` (CLI revision) | MIT; fid's root `LICENSE` |
-| 13 | jig: `docs/briefs/plan-sizing.md`, recording Kauri's and fid's review-round figures, two reviews of the proposal and Mark's decision of 2026-12-27 | this change | MIT; jig's root `LICENSE` |
+| 13 | jig: `docs/briefs/plan-sizing.md`, recording Kauri's and fid's review-round figures, two reviews of the proposal and Mark's decision of 2026-12-27 | `9f879c5ad46319c1c9ab1a6266d972d6ff8d6f14` | MIT; jig's root `LICENSE` |
 
 Read on 2026-12-14. `external/` means the documented checkout at
 `/home/mark/projects/external`: `mattpocock-skills`, `osmani-agent-skills`,
@@ -49,9 +49,6 @@ template or script. No dependency or executable helper is added here.
 - 2026-12-14: author walkthrough for the invented `sprig list --done`
   feature in this item's PR description. This is an illustration, not a
   live project plan, independent trial or approval.
-- No real project task yet. Record the first kauri planning task, its epic
-  brief, the validations it led to and what it showed before rollout beyond
-  kauri, as the skills review's decision 9 requires.
 - 2026-12-18: source 9 records kauri's Routine-review friction that led to
   this lane guidance. This is evidence for the change, not a live trial of
   the revised planning skill.
@@ -61,7 +58,9 @@ template or script. No dependency or executable helper is added here.
   the untracked plan keeps the full brief. No live project trial.
 - 2026-12-25: Kauri's Phase 1A, the first real project plan, made with
   v0.1.1's wording: 18 tasks and 87 criteria. Its larger code tasks then
-  needed many fix rounds. Source 13 has the figures and what changed here.
+  needed many fix rounds. Its epic brief, Kauri's `docs/briefs/phase-1a.md`,
+  lists its six validations; none had been run by 2026-12-27. Source 13 has
+  the figures and what changed here.
 - 2026-12-27: the outcome test was used to regroup Phase 1A's nine unstarted
   larger tasks, in Kauri's draft PR #45. None has been built yet, so this
   shows the wording can be applied, not that it reduces rework.
