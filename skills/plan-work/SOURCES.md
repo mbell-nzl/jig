@@ -16,6 +16,7 @@
 | 10 | fid: `docs/reset/2026-10-31-reset-decisions.md`, Work model and item 8 of What `done` requires | `b9d41d8963af28724a5c1cd00a3ca214e67b4502` | MIT; fid's root `LICENSE` |
 | 11 | jig: `docs/briefs/one-home.md`, recording Mark's decision of 2026-12-26; `AGENTS.md`, existing `plan-work`, `build`, `orchestrate`, `catch-up` and `review-*` skills | `a2da575d43e78507e06f55485583783e49253704` | MIT; jig's root `LICENSE` |
 | 12 | fid: `docs/specs/06_DESIGN_PLAN_CLI.md`, typed links, and local CLI help for issue creation, links, criteria, validations and epic approval | `ee1f050eb5e9e6721c3bb3f4616ec56300406aa3` (spec); `f59deab8db32` (CLI revision) | MIT; fid's root `LICENSE` |
+| 13 | jig: `docs/briefs/plan-sizing.md`, recording Kauri's and fid's review-round figures, two reviews of the proposal and Mark's decision of 2026-12-27 | `9f879c5ad46319c1c9ab1a6266d972d6ff8d6f14` | MIT; jig's root `LICENSE` |
 
 Read on 2026-12-14. `external/` means the documented checkout at
 `/home/mark/projects/external`: `mattpocock-skills`, `osmani-agent-skills`,
@@ -37,6 +38,7 @@ identifies the bytes read; it has no source commit to report.
 | Filing with fid | 2, 8 | Learned the epic/task/criterion filing order, lane and sequence fields, spec links, returned IDs and retry keys from the local example. Wrote guidance from fid's documented commands and confirmed current flags using `--help`; copied no script implementation. Added epic validations and handed approval to the person. Human verifiers use project-relative recipes; lane floors and named check verifiers use the committed default-branch policy. Included Assured check-definition paths and Standard unmatched ordinary paths from the config spec. |
 | Docs-only lanes (v0.1.1) | 9, 10, read 2026-12-18; the fid file was clean; clarified by Astra's reconciled fix-round review supplied the same day | A docs-only task with a configured Routine floor gets no code review. Raise it to Standard at filing when specs, security or quality rules, or runbooks change what the project does, so fid schedules a review against the brief. A higher floor stands. Mark permits raising a lane; only the person lowers it. This addresses kauri's extra reviews around the loop while preserving higher path floors. |
 | One home for plan fields | 11, 12, read 2026-12-26 | Put task fields and epic validations in the tracker to avoid drift. Make epic briefs optional with a tracker, using the same full template when there is none. Retire completed briefs in later docs changes. Keep the approval and brief-merge gates. Confirm the fid filing commands from local help and the link relation from the spec. Make brief reading and prompt contents conditional in `build` and `orchestrate` so a task without a brief can still be built and reviewed. |
+| Shaping slices by outcome (v0.1.3) | 13, read 2026-12-27 | "Small" had no test behind it. Added one based on whether outcomes can be built, tested and merged independently, plus named failures, one owner for shared rules, checks where slices join and the merge count at hand-over. Still no line, file or criteria counts: the brief gives the evidence for that. Projects may set their own. |
 
 Author tooling: used the installed `skill-creator` guidance for progressive
 disclosure and its frontmatter validator. It supplied no redistributed
@@ -47,9 +49,6 @@ template or script. No dependency or executable helper is added here.
 - 2026-12-14: author walkthrough for the invented `sprig list --done`
   feature in this item's PR description. This is an illustration, not a
   live project plan, independent trial or approval.
-- No real project task yet. Record the first kauri planning task, its epic
-  brief, the validations it led to and what it showed before rollout beyond
-  kauri, as the skills review's decision 9 requires.
 - 2026-12-18: source 9 records kauri's Routine-review friction that led to
   this lane guidance. This is evidence for the change, not a live trial of
   the revised planning skill.
@@ -57,6 +56,14 @@ template or script. No dependency or executable helper is added here.
   with and without a tracker, including an optional shared-design brief.
   The tracked plan keeps its task fields and epic validation on the tracker;
   the untracked plan keeps the full brief. No live project trial.
+- 2026-12-25: Kauri's Phase 1A, the first real project plan, made with
+  v0.1.1's wording: 18 tasks and 87 criteria. Its larger code tasks then
+  needed many fix rounds. Its epic brief, Kauri's `docs/briefs/phase-1a.md`,
+  lists its six validations; none had been run by 2026-12-27. Source 13 has
+  the figures and what changed here.
+- 2026-12-27: the outcome test was used to regroup Phase 1A's nine unstarted
+  larger tasks, in Kauri's draft PR #45. None has been built yet, so this
+  shows the wording can be applied, not that it reduces rework.
 
 ## Notices
 
