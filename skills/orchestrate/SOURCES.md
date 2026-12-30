@@ -14,6 +14,9 @@
 | 8 | jig: `docs/briefs/kauri-fixes.md`, recording kauri's Phase 0R report and Mark's decisions of 2026-12-18 | `eed61de1c8c48f850e3dd8df839f936535a8f621` | MIT; jig's root `LICENSE` |
 | 9 | fid: `docs/reset/2026-10-31-reset-decisions.md`, Work model and item 8 of What `done` requires | `b9d41d8963af28724a5c1cd00a3ca214e67b4502` | MIT; fid's root `LICENSE` |
 | 10 | jig: `docs/briefs/plan-sizing.md`, the brief for step 2's plan read, and Mark's decision of 2026-12-27 | `9f879c5ad46319c1c9ab1a6266d972d6ff8d6f14` | MIT; jig's root `LICENSE` |
+| 11 | fid's orchestrator's `notes/orch.py`, `notes/orch.json`, `notes/ORCHESTRATOR.md` and `notes/NOW.md` (paths as in `docs/briefs/orch-helper.md`) | not versioned; read 2026-12-31 | Mark's own notes, unpublished |
+| 12 | fid: `internal/mergeready/readiness.go`, `read.go`, `internal/show/merge_readiness.go`, `show.go`, `check_state.go`, `internal/reviewrecord/admission.go`, `judge.go`, `judge_currency.go`, `cmd/fid/sql.go`, `policy_test.go`, `internal/epicplan/record.go`, `snapshot.go`, `documents.go`, `migrations/0046_baseline.up.sql`, `0052_delegated_answers.up.sql`, `docs/specs/04_TRD_CONFIG.md`, `06_DESIGN_PLAN_CLI.md`, `LOOP_CONTRACT.md`, `loops/README.md` | `1a7c47069feafa31efe1753205097cb7cdb989d4` (also checked `mergeready/readiness.go` at `076b1dc3`, installed revision in source 11) | MIT; fid's root `LICENSE` |
+| 13 | jig: `docs/briefs/orch-helper.md`, `skills/orchestrate/`, `skills/catch-up/`, `tests/orchestrate_scripts_test.sh` | `ae13f680e125e02e21ec8a3657a049ca8f59d0f9` | MIT; jig's root `LICENSE` |
 
 Sources 4 to 6 are the documented checkouts under
 `/home/mark/projects/external`, and fid is at `/home/mark/projects/fid`;
@@ -66,6 +69,24 @@ changes remain with the person.
 | `fid-copy.sh` | 1 (`repin.sh`; O573, O578, O592), 2 (`04_TRD_CONFIG.md`) | Kept: refuse while `write.lock` exists, copy the ledger into a clone, isolate `XDG_CONFIG_HOME` so no backup reaches the real target. Changed: every call requires a fresh path with no links; it runs one command or script, so one isolated copy rehearses a new fid, a batch of the person's commands (O578) or a read. Existing and interrupted copies are refused, and isolation is checked before the command runs. Added: `gh` refuses and pushes are disabled in the copy, because commands such as `fid approve` post to GitHub (O633), and the copy's `origin/*` matches the checkout's. Dropped: building fid from source, fid's own re-pin step (the brief leaves it out). |
 | Dropped: `file-pretrial-epics.sh` | 1 | Filing epics and tasks with `fid issue create` and retry keys belongs to plan-work's With fid (one home per rule). |
 | With fid | 1, 2, 3 | Each line generalises a script or note above; catch-up keeps the person's commands and the `fid answer` line, and jig's `loops/README.md` keeps the loop's own rules. |
+
+For v0.1.3, sources 11–13 supersede the earlier pick-up and delegated-answer
+wording. `fid-orch.py` generalises the live report, gated line and persistent
+watcher. It reads the project's default branch and asks fid from a worktree
+at the PR head. `fid show --json` already reports `reviews-not-approved` in
+`merge_readiness.missing`, computed by fid from the frozen lane, profiles,
+policy and review currency. The helper selects that reason and other
+independent gates, leaving the judge-dependent fields out of reports. It
+uses `fid sql` for ledger rows and never reads a judge record's payload
+from SQL. `judge: false` in the local helper settings covers projects without
+a judge. Fid's policy has no such switch. A recorded current judge is still
+gated. The helper uses an atomic watch file and the ledger's row order to
+preserve decisions across restarts. The old merge and loop drivers remain
+for their distinct actions and their stricter merge/restart preconditions.
+`handover.md` takes the next-step, in-flight work, order, owed and ideas
+sections from NOW.md. The project's own guide and local settings stay in
+`.orchestration/`. Delegated answers now use `agent:orchestrator` and merges
+from the person's GitHub account retain their prefix.
 
 ## Where each note's rule now lives
 
@@ -166,6 +187,13 @@ It belongs in Mark's **orchestration doc**, under Sessions.
   three reads, one of which had raised a point it later needed. Hence step 2's
   read for riskier epics only, with every point answered. As reported by
   fid's orchestrator in its review of the proposal behind source 10.
+
+- 2026-12-31: the original helper and hand-over had run through the previous
+  day in fid. The guide and NOW.md record the merge follow-ups for #341 and
+  #345 and the running work for FID-3ce354 and FID-43beae. This port was
+  exercised against scratch repositories and stub fid and gh, including
+  a non-main default branch, Routine and Assured policies, sealed judge
+  calls and watcher restarts.
 
 ## Notice
 
