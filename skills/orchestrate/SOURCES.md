@@ -92,6 +92,11 @@ completed repeat check by time and ID, normalises paths as fid does with
 `path.Clean`, follows open approvals after a warning, and uses fid's linked
 builder holds to recognise rework resuming on the allowed task. The
 trusted `[actors] orchestrators` setting is from source 12.
+Round 2 counts unfinished repeated checks from REST as running, checks the
+judge from the readiness read, binds the affected plan decision ID and
+uses the ordinary approval's human recipes from `epicplan/documents.go`.
+It counts CHANGES on the current hand-off, waits for the stopped worktree's
+own PR checks and saves both ledger positions before recovering approvals.
 
 ## Where each note's rule now lives
 

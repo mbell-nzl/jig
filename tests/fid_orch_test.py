@@ -89,7 +89,7 @@ elif name == 'gh':
             output(data.get('after_approval_pr', data['pr']) if os.environ.get('ORCH_TEST_EXECUTE_LINE') else data['pr'])
     elif args[:2] == ['pr', 'list']:
         assert '--state' in args and args[args.index('--state')+1] == 'open', args
-        output([data['pr']] if data['pr']['state'] == 'OPEN' else [])
+        output([pr for pr in [data['pr'], *data.get('other_prs', [])] if pr['state'] == 'OPEN'])
     elif args[:2] == ['run', 'list']:
         assert args[args.index('--branch')+1] == 'trunk', args
         commit = args[args.index('--commit')+1] if '--commit' in args else None
@@ -385,6 +385,20 @@ exec "{real_git}" "$@"
                         else:
                             self.reject("GitHub check quality not successful")
 
+    def test_repeated_checks_pending_rest_only(self):
+        completed = {"name": "quality", "status": "completed", "conclusion": "success",
+                     "completed_at": "2026-12-30T02:00:00Z", "id": 20}
+        self.fixture["check_runs"] = [completed, {**completed, "id": 21}]
+        self.fixture["pr"]["statusCheckRollup"] *= 2
+        self.cli("ready", "7", "--reason", "Reviewer's evidence; CI passed")
+        self.fixture["show"]["judge_rounds"][0].update(sealed=False, verdict="MERGE")
+        for status in ("queued", "in_progress"):
+            with self.subTest(status=status):
+                self.fixture["check_runs"] = [*self.fixture["check_runs"][:2],
+                                              {**completed, "id": 22, "status": status, "completed_at": None, "conclusion": None}]
+                self.assertIn("CI running", self.cli("ready", "7", expected=1))
+                self.assertIn("CI running", self.execute_line(False))
+
     def test_rework_status_and_compact_state(self):
         for index in range(3):
             self.insert("INSERT INTO review_rounds VALUES (?,?,?,?)",
@@ -407,6 +421,25 @@ exec "{real_git}" "$@"
         self.assertNotIn("/long/path/", summary)
         self.assertIn("#7 TASK-1 not ready: changes asked for (3x), in_progress", summary)
         self.assertIn("fid unit missing", summary)
+        # The same review history on an earlier hand-off is no longer a
+        # reason why the current PR is in progress.
+        self.fixture["show"]["handoff"]["id"] = "HOF-2"
+        self.insert("INSERT INTO handoffs VALUES (?,?,?)",
+                    ("HOF-2", "TASK-1", json.dumps(self.fixture["show"]["handoff"])))
+        ready = self.cli("ready", "7", expected=1)
+        self.assertIn("task status is in_progress", ready)
+        self.assertNotIn("changes asked for", ready)
+        summary = self.cli("state")
+        self.assertIn("#7 TASK-1 not ready: in_progress", summary)
+        self.assertNotIn("changes asked for", summary)
+        # The current hand-off can also move to a different PR, leaving the
+        # old PR open with historical review rounds.
+        self.sql("DELETE FROM handoffs WHERE id='HOF-2'")
+        self.fixture["show"]["handoff"]["pr"] = "https://github.com/example/project/pull/8"
+        self.insert("INSERT INTO handoffs VALUES (?,?,?)", ("HOF-2", "TASK-1", json.dumps(self.fixture["show"]["handoff"])))
+        ready = self.cli("ready", "7", expected=1)
+        self.assertIn("hand-off isn't current", ready)
+        self.assertNotIn("changes asked for", ready)
         self.sql("UPDATE issues SET status='done' WHERE id='TASK-1'")
         self.fixture["show"]["issue"]["status"] = "done"
         self.assertIn("task status is done", self.cli("ready", "7", expected=1))
@@ -443,8 +476,8 @@ exec "{real_git}" "$@"
         subprocess.run(["sh", "-n", str(self.line)], check=True, env=self.env)
         revealed = copy.deepcopy(self.fixture["show"])
         revealed["judge_rounds"][0].update(sealed=False, verdict="MERGE")
-        for problem in ("cancelled", "nonzero", "trailing text", "extra line", "moved", "hold", "sealed", "person hold",
-                        "retargeted", "success", "judge present", "no judge"):
+        for problem in ("cancelled", "nonzero", "trailing text", "extra line", "moved", "hold", "sealed", "sealed merge",
+                        "no verdict", "person hold", "retargeted", "success", "judge present", "judge disappeared", "no judge", "new judge"):
             with self.subTest(problem=problem):
                 self.fixture.pop("receipt", None)
                 self.fixture.pop("approval_exit", None)
@@ -460,8 +493,10 @@ exec "{real_git}" "$@"
                     self.fixture["receipt"] = "✓ Approved TASK-1 · decision PDN-abcdef\nNot approved"
                 elif problem == "moved":
                     self.fixture["after_approval"]["handoff"]["id"] = "HOF-2"
-                elif problem in ("hold", "sealed"):
-                    self.fixture["after_approval"]["judge_rounds"][0].update(verdict="HOLD", sealed=problem == "sealed")
+                elif problem in ("hold", "sealed", "sealed merge", "no verdict"):
+                    self.fixture["after_approval"]["judge_rounds"][0].update(
+                        verdict={"hold": "HOLD", "sealed": "HOLD", "sealed merge": "MERGE", "no verdict": None}[problem],
+                        sealed=problem.startswith("sealed"))
                 elif problem == "person hold":
                     self.fixture["after_approval"]["merge_readiness"]["missing"].append("merge-held")
                 elif problem == "retargeted":
@@ -470,15 +505,30 @@ exec "{real_git}" "$@"
                     self.configure(person="reader", judge=False, memory_mib=0, disk_free_mib={})
                     self.fixture["after_approval"]["judge_rounds"][0].update(verdict="HOLD", sealed=False)
                     self.cli("ready", "7", "--reason", reason)
-                elif problem == "no judge":
+                elif problem == "judge disappeared":
+                    # The saved report required a judge, even if the project's
+                    # local setting and recorded judge both change afterwards.
+                    self.fixture["after_approval"]["judge_rounds"] = []
+                elif problem in ("no judge", "new judge"):
                     self.configure(person="reader", judge=False, memory_mib=0, disk_free_mib={})
                     self.fixture["show"]["judge_rounds"] = []
-                    self.fixture["after_approval"]["judge_rounds"] = []
+                    if problem == "no judge":
+                        self.fixture["after_approval"]["judge_rounds"] = []
+                    else:
+                        self.fixture["after_approval"]["judge_rounds"][0].update(verdict="HOLD", sealed=False)
                     self.cli("ready", "7", "--reason", reason)
                 success = problem in ("success", "no judge")
                 result = self.execute_line(success)
-                if problem == "sealed":
+                if problem.startswith("sealed"):
                     self.assertNotIn("HOLD", result)
+                    self.assertNotIn("MERGE", result)
+                    self.assertIn("no revealed call", result)
+                if problem in ("hold", "judge present", "new judge"):
+                    self.assertIn("merge judge says HOLD", result)
+                if problem in ("success", "no judge", "new judge", "sealed", "sealed merge", "hold"):
+                    calls = [args for name, _, args in map(json.loads, (self.scratch / "calls").read_text().splitlines())
+                             if name == "fid" and args[0] == "show"]
+                    self.assertEqual(len(calls), 1)
 
     def test_saved_line_rechecks_readiness(self):
         self.cli("ready", "7", "--reason", "Reviewer's evidence; CI passed")
@@ -521,10 +571,11 @@ exec "{real_git}" "$@"
                     ("HOF-new", "TASK-1", json.dumps({**original["show"]["handoff"], "id": "HOF-new"})))
         self.assertIn("PR or hand-off moved", self.execute_line(False))
 
-    def plan_binding(self):
+    def plan_binding(self, identifier="PDN-plan"):
         binding = {"snapshot": {"documents": {"files": [{"path": "./docs/../brief.md"}]},
-                                "validations": [{"recipe": "docs//./recipe.md"}]}}
-        self.decision("approve-epic", "EPIC-1", "PDN-plan", binding)
+                                "validations": [{"recipe": "docs//./recipe.md", "verifier": "human"},
+                                                {"recipe": "docs/agent.md", "verifier": "agent"}]}}
+        self.decision("approve-epic", "EPIC-1", identifier, binding)
 
     def test_reason_and_plan_approval(self):
         for reason in ('$HOME', '`echo x`', 'a\nb', 'a"b', '!', '<file>', '\\', ' '):
@@ -532,6 +583,10 @@ exec "{real_git}" "$@"
                 self.assertIn("reason must", self.cli("ready", "7", "--reason", reason, expected=1))
                 self.assertFalse(self.line.exists())
         self.plan_binding()
+        self.fixture["files"] = [{"filename": "docs/agent.md"}]
+        output = self.cli("ready", "7", "--reason", "facts")
+        self.assertNotIn("plan approval covers", output)
+        self.line.unlink()
         for files, covered in (([{"filename": "new.md", "previous_filename": "brief.md"}], "brief.md"),
                                ([{"filename": "brief.md", "previous_filename": "old.md"}], "brief.md"),
                                ([{"filename": "docs/recipe.md"}], "docs/recipe.md")):
@@ -570,6 +625,12 @@ exec "{real_git}" "$@"
         self.fixture["show"]["judge_rounds"][0].update(sealed=False, verdict="MERGE")
         self.plan_binding()
         self.assertIn("affected plan approvals changed", self.execute_line(False))
+        self.cli("ready", "7", "--reason", "Reviewer's evidence; CI passed", "--epic-reason", "Updated plan")
+        self.assertIn('"decision": "PDN-plan"', self.line.read_text())
+        # An approval with identical paths but a different decision ID is
+        # a fresh binding and needs a fresh report.
+        self.plan_binding("PDN-plan-new")
+        self.assertIn("affected plan approvals changed", self.execute_line(False))
 
     def test_read_only(self):
         def snapshot():
@@ -578,6 +639,10 @@ exec "{real_git}" "$@"
         before = snapshot()
         self.cli("state", external=True)
         self.cli("ready", "7", "--reason", "facts", external=True)
+        output = self.cli("check", "7", "TASK-1", "HOF-1", self.head, "example/project", "trunk", str(self.build), "{}", external=True, expected=1)
+        self.assertIn("no revealed call", output)
+        self.assertNotIn("HOLD", output)
+        self.fixture["show"]["judge_rounds"][0].update(sealed=False, verdict="MERGE")
         self.cli("check", "7", "TASK-1", "HOF-1", self.head, "example/project", "trunk", str(self.build), "{}", external=True)
         self.cli("watch", "0.1", external=True)
         self.assertEqual(before, snapshot())
@@ -620,6 +685,15 @@ exec "{real_git}" "$@"
             for _ in range(3):
                 watch.poll_once()
             self.assertEqual(watch.data["events"], [])
+        completed = {"name": "quality", "status": "completed", "conclusion": "success",
+                     "completed_at": "2026-12-30T02:00:00Z", "id": 20}
+        self.fixture["pr"]["statusCheckRollup"] = [{"name": "quality", "status": "COMPLETED", "conclusion": "SUCCESS"}] * 2
+        self.fixture["check_runs"] = [completed, {**completed, "id": 21}, {**completed, "id": 22, "status": "in_progress"}]
+        self.write_fixture()
+        with self.watcher([{}]) as (watch, _):
+            watch.poll_once()
+            self.assertEqual(watch.data["events"], [])
+        self.fixture["pr"]["statusCheckRollup"].pop()
         self.fixture["pr"]["statusCheckRollup"][0].update(status="COMPLETED", conclusion="FAILURE")
         self.write_fixture()
         with self.watcher([{}, {}]) as (watch, output):
@@ -630,6 +704,33 @@ exec "{real_git}" "$@"
         with self.watcher([{}]) as (watch, _):
             self.assertEqual(watch.data["events"], [])
             self.assertEqual(watch.data["busy"], {})
+
+    def test_watch_loop_own_pr_only(self):
+        self.sql("INSERT INTO issues VALUES ('TASK-2','EPIC-1','assured','in_progress','task')")
+        other = {**self.fixture["pr"], "number": 8, "headRefOid": self.main,
+                 "url": "https://github.com/example/project/pull/8", "isDraft": True, "statusCheckRollup": []}
+        self.insert("INSERT INTO handoffs VALUES (?,?,?)", ("HOF-2", "TASK-2", json.dumps(
+            {"id": "HOF-2", "head": other["headRefOid"], "pr": other["url"]})))
+        self.fixture["other_prs"] = [other]
+        loop = {str(self.build): {"epic": "EPIC-1", "pid": 123}}
+        for case in ("ignored other", "ordinary draft", "other pending", "own draft", "own ignored"):
+            with self.subTest(case=case):
+                self.configure(person="reader", memory_mib=0, disk_free_mib={},
+                               ignore=["TASK-2"] if case == "ignored other" else ["TASK-1"] if case == "own ignored" else [])
+                pr = self.fixture["pr"]
+                pr["isDraft"] = case == "own draft"
+                pr["statusCheckRollup"] = [] if case == "own draft" else [
+                    {"name": "quality", "status": "IN_PROGRESS"} if case == "own ignored" else
+                    {"name": "quality", "status": "COMPLETED", "conclusion": "SUCCESS"}]
+                other["statusCheckRollup"] = [{"name": "quality", "status": "IN_PROGRESS"}] if case in ("ignored other", "other pending") else []
+                self.write_fixture()
+                with self.watcher([loop, {}, {}, {}]) as (watch, _):
+                    for _ in range(4):
+                        watch.poll_once()
+                    self.assertEqual(len(watch.data["events"]), 1)
+                    self.assertIn("loop ended", watch.data["events"][0])
+                    self.assertEqual(watch.data["busy"], {})
+                (self.directory / "watch.json").unlink()
 
     def test_watch_approved_merge_and_ci(self):
         self.env["ORCH_APPROVAL_WAIT"] = "300"
@@ -695,6 +796,7 @@ exec "{real_git}" "$@"
         self.env["ORCH_ALLOWANCE_WAIT"] = "300"
         self.sql("INSERT INTO issues VALUES ('TASK-2','EPIC-1','assured','in_progress','task');"
                  "INSERT INTO holds VALUES ('old','TASK-1','2026-12-30T01:00:00Z',NULL,'2026-12-30T02:00:00Z');"
+                 "INSERT INTO holds VALUES ('earlier-claim','TASK-1','2026-12-30T02:30:00Z','old',NULL);"
                  "INSERT INTO holds VALUES ('old2','TASK-2','2026-12-30T01:00:00Z',NULL,'2026-12-30T02:00:00Z');")
         with self.watcher([{}]) as (watch, _):
             watch.poll_once()
@@ -739,6 +841,33 @@ exec "{real_git}" "$@"
         with self.watcher([{}]) as (watch, _):
             watch.poll_once()
             self.assertEqual(watch.data["events"], [])
+
+    def test_watch_retries_failed_recovery(self):
+        self.decision("approve", identifier="PDN-old", binding={"handoff_id": "HOF-1"})
+        self.sql("INSERT INTO merge_holds VALUES ('HLD-old','HOF-1')")
+        self.env["ORCH_APPROVAL_WAIT"] = "300"
+        with self.watcher([{}]) as (watch, _):
+            query = watch.project.query
+            def fail_recovery(statement):
+                if "p.kind='approve'" in statement:
+                    self.decision("answer", identifier="PDN-new")
+                    self.sql("INSERT INTO merge_holds VALUES ('HLD-new','HOF-1')")
+                    raise orch.ReadError("recovery failed")
+                return query(statement)
+            with mock.patch.object(watch.project, "query", side_effect=fail_recovery):
+                watch.poll_once()
+            self.assertIn("recovery failed", watch.errors)
+        saved = json.loads((self.directory / "watch.json").read_text())
+        self.assertEqual((saved["cursor"], saved["holds"]), (1, 1))
+        self.assertTrue(saved.get("recover"))
+        with self.watcher([{}]) as (watch, _):
+            watch.poll_once()
+            self.assertIn("TASK-1", watch.data["approved"])
+            self.assertEqual(watch.data["approved"]["TASK-1"]["id"], "PDN-old")
+            self.assertEqual(watch.data["events"], ["decision answer on TASK-1 (PDN-new)",
+                                                    "person placed a merge hold on TASK-1 (HLD-new)"])
+            self.assertFalse(watch.data.get("recover"))
+            self.assertEqual((watch.data["cursor"], watch.data["holds"]), (2, 2))
 
     def test_watch_decisions_and_resource_warnings(self):
         self.env["ORCH_WAIT"] = "1"

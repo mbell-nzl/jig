@@ -180,7 +180,8 @@ class Project:
     def task(self, url):
         rows = self.query("SELECT h.task_id AS task, h.id AS handoff, "
                           "json_extract(h.record_json,'$.head') AS head, i.lane, i.parent_id AS epic, i.status, "
-                          "(SELECT count(*) FROM review_rounds r WHERE r.task_id=i.id "
+                          "(SELECT count(*) FROM review_rounds r WHERE r.task_id=i.id AND r.handoff_id=h.id "
+                          "AND h.rowid=(SELECT max(x.rowid) FROM handoffs x WHERE x.task_id=i.id) "
                           "AND json_extract(r.record_json,'$.stream') IN ('primary','separate') "
                           "AND json_extract(r.record_json,'$.verdict')='CHANGES') AS changes "
                           "FROM handoffs h JOIN issues i ON i.id=h.task_id "
@@ -209,18 +210,22 @@ class Project:
         # completion time and ID, including superseded runs.
         pages = read_json("gh", "api", "--paginate", "--slurp",
                           f"repos/{self.repo}/commits/{pr['headRefOid']}/check-runs?filter=all&per_page=100", cwd=self.root)
-        latest = {}
+        latest, pending = {}, set()
         for page in pages:
             for run in page["check_runs"]:
                 name = run["name"]
-                if name in repeats and run["status"] == "completed":
+                if name not in repeats:
+                    continue
+                if run["status"] != "completed":
+                    pending.add(name)
+                else:
                     key = (run["completed_at"], run["id"])
                     if name not in latest or key > latest[name][0]:
                         latest[name] = (key, {"name": name, "status": "COMPLETED", "conclusion": run["conclusion"].upper()})
-        if latest.keys() != repeats:
+        if latest.keys() | pending != repeats:
             raise ReadError("couldn't resolve repeated GitHub checks")
         return [c for c in checks if c.get("status") != "COMPLETED" or check_name(c) not in repeats] + [
-            check for _, check in latest.values()]
+            {"name": name, "status": "PENDING"} if name in pending else latest[name][1] for name in sorted(repeats)]
 
     def assess(self, pr, task, tree=None):
         result = Assessment(task, [])
@@ -307,7 +312,7 @@ class Project:
         return result
 
     def affected_plans(self, files):
-        rows = self.query("SELECT p.subject_id AS epic, p.binding_json AS binding FROM person_decisions p "
+        rows = self.query("SELECT p.subject_id AS epic, p.id, p.binding_json AS binding FROM person_decisions p "
                           "JOIN issues i ON i.id=p.subject_id JOIN workflow_states w ON w.workflow_id=i.workflow_id "
                           "AND w.state=i.status WHERE p.kind='approve-epic' "
                           "AND w.category NOT IN ('completed','cancelled') "
@@ -317,10 +322,11 @@ class Project:
         for row in rows:
             snapshot = json.loads(row["binding"]).get("snapshot") or {}
             documents = (snapshot.get("documents") or {}).get("files") or []
-            paths = {d["path"] for d in documents} | {v.get("recipe") for v in snapshot.get("validations", [])}
+            paths = {d["path"] for d in documents} | {v.get("recipe") for v in snapshot.get("validations", [])
+                                                     if v.get("verifier") == "human"}
             changed = sorted({posixpath.normpath(p) for p in paths if p}.intersection(files))
             if changed:
-                affected[row["epic"]] = changed
+                affected[row["epic"]] = {"decision": row["id"], "paths": changed}
         return affected
 
     def changed_files(self, pr, assessment):
@@ -520,27 +526,6 @@ def state(project, include_watch=True):
             print(line)
 
 
-# This code runs only in the person's line, after the shared readiness check.
-MERGE_GATE = '''import json, sys
-try:
-    handoff, judge = sys.argv[1:]
-    reply = json.load(sys.stdin)
-    if reply.get("ok") is False:
-        sys.exit("Not merged: fid show failed.")
-    r = reply["result"]
-    if r["handoff"]["id"] != handoff:
-        sys.exit("Not merged: the hand-off moved; ask for a fresh report.")
-    rounds = [x for x in r.get("judge_rounds", []) if x.get("handoff_id") == handoff or x.get("current") is True]
-    if judge == "yes" or rounds:
-        if not rounds or rounds[-1].get("sealed") is True:
-            sys.exit("Not merged: the merge judge has no revealed call on this hand-off.")
-        verdict = rounds[-1].get("verdict")
-        if verdict != "MERGE":
-            sys.exit("Not merged: the merge judge says " + (verdict or "nothing yet") + ".")
-except (ValueError, KeyError, TypeError, AttributeError):
-    sys.exit("Not merged: could not read the current hand-off or judge.")'''
-
-
 def command(project, pr, assessment, affected, reason, epic_reason):
     for text in (reason, epic_reason):
         if text is not None and (not text.strip() or re.search(r'["$`\\<>!\x00-\x1f\x7f]', text)):
@@ -556,16 +541,14 @@ def command(project, pr, assessment, affected, reason, epic_reason):
     receipt = quote(f"✓ Approved {re.escape(task)} · decision PDN-[0-9a-f]{{6}}")
     check = shlex.join(["python3", "-I", str(Path(__file__).resolve()), "check", str(pr["number"]), task, handoff,
                         pr["headRefOid"], project.repo, project.default, assessment.tree, json.dumps(affected, sort_keys=True)])
-    gate = shlex.join(["python3", "-I", "-c", "exec(" + repr(MERGE_GATE) + ")", handoff,
-                       "yes" if assessment.judge else "no"])
+    if assessment.judge:
+        check += " --require-judge"
     merge = shlex.join(["gh", "pr", "merge", str(pr["number"]), "--repo", project.repo, "--merge",
                         "--match-head-commit", pr["headRefOid"]])
     line = (f"(cd {quote(assessment.tree)} && approval=$({approve}) && "
             f"[ \"$(printf '%s\\n' \"$approval\" | wc -l)\" -eq 1 ] && "
             f"printf '%s\\n' \"$approval\" | grep -Ex {receipt} && "
-            f"{check} && "
-            f"shown=$(fid show {quote(task)} --json) && printf '%s\\n' \"$shown\" | {gate} && "
-            f"{merge}")
+            f"{check} && {merge}")
     if affected:
         merged = shlex.join(["gh", "pr", "view", str(pr["number"]), "--repo", project.repo,
                              "--json", "state", "--jq", ".state"])
@@ -608,8 +591,8 @@ def ready(project, args):
             print("NOTE: fid reports no other-model review")
         if assessment.show.get("no_separate_review") is True:
             print("Separate review disabled by policy")
-        for epic, changed in affected.items():
-            print(f"NOTE: changes {', '.join(changed)}, which {epic}'s plan approval covers; the merge lapses it")
+        for epic, binding in affected.items():
+            print(f"NOTE: changes {', '.join(binding['paths'])}, which {epic}'s plan approval covers; the merge lapses it")
         if any(path.startswith("loops/") for path in paths):
             print("NOTE: changes loops/; follow after-merge.sh's stop before the fast-forward")
         print("Criteria (check the description gives evidence for each):")
@@ -651,6 +634,14 @@ def check_saved_line(project, args):
             assessment.block("affected plan approvals changed")
     if assessment.problems:
         raise ReadError("not ready: " + "; ".join(assessment.problems))
+    if assessment.judge or args.require_judge:
+        rounds = [r for r in assessment.show.get("judge_rounds", [])
+                  if r.get("handoff_id") == args.handoff or r.get("current") is True]
+        if not rounds or rounds[-1].get("sealed"):
+            raise ReadError("the merge judge has no revealed call on this hand-off")
+        verdict = rounds[-1].get("verdict")
+        if verdict != "MERGE":
+            raise ReadError("the merge judge says " + (verdict or "nothing yet"))
     print("Readiness rechecked")
     return 0
 
@@ -698,17 +689,17 @@ class Watch:
                 gone.append(tree)
         if not gone:
             return
-        prs = [(pr, self.project.task(pr["url"])) for pr in self.project.prs()]
+        prs = self.project.prs()
         for tree in gone:
             loop = busy[tree]
-            # More than one task in the epic can still be receiving CI.
-            # For an unhanded-off PR, compare the worktree's head as well.
+            # Match the stopped worktree's PR, including an unhanded-off PR.
             try:
                 head = read("git", "rev-parse", "HEAD", cwd=tree)
             except ReadError:
                 head = None
-            pending = any((task.get("epic") == loop["epic"] or pr["headRefOid"] == head)
-                          and (not pr["statusCheckRollup"] or ci(pr["statusCheckRollup"]) in {"running", "unknown"}) for pr, task in prs)
+            pending = any(pr["headRefOid"] == head and self.project.task(pr["url"]).get("task") not in self.project.ignore
+                          and ((not pr["isDraft"] and not pr["statusCheckRollup"])
+                               or ci(self.project.checks(pr)) in {"running", "unknown"}) for pr in prs)
             if pending:
                 continue
             line, age = last_log(loop)
@@ -724,13 +715,17 @@ class Watch:
             # On the first watch, begin at the current ledger and recover
             # approvals for tasks still in review. Later starts use the saved
             # rowid (the projection's ordering, including same-second writes).
-            cursor = project.query("SELECT coalesce(max(rowid),0) AS seq FROM person_decisions")[0]["seq"]
+            self.data["cursor"] = project.query("SELECT coalesce(max(rowid),0) AS seq FROM person_decisions")[0]["seq"]
+            self.data["recover"] = True
+        if self.data["holds"] is None:
+            self.data["holds"] = project.query("SELECT coalesce(max(rowid),0) AS seq FROM merge_holds")[0]["seq"]
+        cursor = self.data["cursor"]
+        rows = []
+        if self.data.get("recover"):
+            self.persist()  # Keep both starting positions even if recovery fails.
             rows = project.query(prefix + f"WHERE p.rowid<={int(cursor)} AND p.kind='approve' AND i.status='in_review' "
                                  "AND p.rowid=(SELECT max(x.rowid) FROM person_decisions x "
                                  f"WHERE x.rowid<={int(cursor)} AND x.kind='approve' AND x.subject_id=p.subject_id) ORDER BY p.rowid")
-        else:
-            cursor = self.data["cursor"]
-            rows = []
         rows += project.query(prefix + f"WHERE p.rowid>{int(cursor)} ORDER BY p.rowid")
         for row in rows:
             cursor = max(cursor, row["seq"])
@@ -744,16 +739,14 @@ class Watch:
             else:
                 self.event(f"decision {row['kind']} on {subject} ({row['id']})")
         self.data["cursor"] = cursor
-        if self.data["holds"] is None:
-            self.data["holds"] = project.query("SELECT coalesce(max(rowid),0) AS seq FROM merge_holds")[0]["seq"]
-        else:
-            holds = project.query("SELECT m.rowid AS seq, m.id, h.task_id AS task FROM merge_holds m "
-                                  "JOIN handoffs h ON h.id=m.handoff_id "
-                                  f"WHERE m.rowid>{int(self.data['holds'])} ORDER BY m.rowid")
-            for hold in holds:
-                self.data["holds"] = hold["seq"]
-                if hold["task"] not in project.ignore:
-                    self.event(f"person placed a merge hold on {hold['task']} ({hold['id']})")
+        self.data.pop("recover", None)
+        holds = project.query("SELECT m.rowid AS seq, m.id, h.task_id AS task FROM merge_holds m "
+                              "JOIN handoffs h ON h.id=m.handoff_id "
+                              f"WHERE m.rowid>{int(self.data['holds'])} ORDER BY m.rowid")
+        for hold in holds:
+            self.data["holds"] = hold["seq"]
+            if hold["task"] not in project.ignore:
+                self.event(f"person placed a merge hold on {hold['task']} ({hold['id']})")
 
     def observe_decisions(self, now):
         self.decisions(now)
@@ -866,6 +859,7 @@ def main():
     check.add_argument("pr", type=int)
     for name in ("task", "handoff", "head", "repo", "base", "tree", "plans"):
         check.add_argument(name)
+    check.add_argument("--require-judge", action="store_true")
     watcher = commands.add_parser("watch", help="wait for an event needing the orchestrator")
     watcher.add_argument("hours", type=float, nargs="?", default=14)
     args = parser.parse_args()

@@ -38,7 +38,9 @@ In v0.1.3, [orchestrate](../orchestrate/SOURCES.md) takes over writing the
 fid gated line. Its helper rechecks readiness and the reported hand-off
 after approval. Its project judge setting also covers projects without a
 judge, while a recorded current round still gates the merge. See the
-`orch-helper` brief and round 1 findings on jig #29.
+`orch-helper` brief and rounds 1–2 on jig #29. Round 2 uses the round's
+`sealed` field and calls for the generic gated line in projects using
+squash or rebase merges, since the helper uses a merge commit.
 
 ## Use
 

@@ -75,7 +75,8 @@ call. It must run where they'll paste it: say the directory, or name the
 repository. Quote text so the shell passes it unchanged. Pin a merge to the
 commit that was reviewed where the host allows it (on GitHub,
 `gh pr merge <n> --match-head-commit <sha>`, with the project's merge
-method).
+method). The fid helper uses a merge commit (`--merge`). If the project
+squashes or rebases, write its line from [gated-line.md](gated-line.md).
 
 When an approval and a merge go together, give them as one gated line. It
 merges only if the approval printed its whole documented success line and,
@@ -107,9 +108,8 @@ Send when each of these holds:
   IDs. For each task you bring for approval, name the hand-off your report
   describes: `.result.handoff.id` from `fid show <task> --json`.
 - Read the merge judge from the same JSON: the last of `.result.judge_rounds`
-  whose `handoff_id` is that hand-off or whose `current` is true. A judge's
-  verdict stays sealed until the person's first call: an approval, a `fid hold` or an
-  observed merge. If that round has `"sealed": true`, say it's sealed and
+  whose `handoff_id` is that hand-off or whose `current` is true.
+  If that round has `"sealed": true`, say it's sealed and
   that the gated line checks it. If it's revealed, report it as you would a
   reviewer. Read the judge setting as described in orchestrate's
   [handover.md](../orchestrate/handover.md). If a judge is due and there's no
@@ -121,8 +121,8 @@ Send when each of these holds:
   output, where `<id>` is `PDN-` and six hex digits. It approves the task's
   latest hand-off, which its prompt shows as
   `Hand-off <hand-off> · <base>..<head>` before `Type <task> to approve:`.
-  Use orchestrate's `scripts/fid-orch.py ready <pr> --reason '<facts>'` as
-  described in handover.md to write the gated line. It checks the current
+  For merge commits, use orchestrate's `scripts/fid-orch.py ready <pr>
+  --reason '<facts>'` as described in handover.md. It checks the current
   hand-off and readiness after the approval, with a judge check when due.
 
   Just before the line, tell the person to type the task ID at the prompt

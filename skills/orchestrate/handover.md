@@ -54,7 +54,9 @@ and names any affected plan approval. With `--reason 'facts'` it saves the
 person's gated line in `.orchestration/line-<pr>.txt`. Add `--epic-reason`
 if a plan approval would lapse. The line runs the helper's read-only
 `check` after approval, using the same readiness checks and the report's
-original PR, hand-off, worktree and affected plan approvals. Read it with
+original PR, hand-off, worktree and affected plan approvals. It checks the
+judge from the same fid response. The line cannot guard against changes
+between its last read and the merge. Read it with
 catch-up's [gated-line.md](../catch-up/gated-line.md). It is for the person to run.
 
 Optional settings in `.orchestration/orch.json`
