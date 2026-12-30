@@ -686,9 +686,14 @@ class Watch:
             busy[tree] = {**busy.get(tree, {}), **loop, "absent": 0}
             if "pid" not in loop:
                 busy[tree].pop("pid", None)
+        if not busy:
+            return
+        common = read("git", "rev-parse", "--path-format=absolute", "--git-common-dir", cwd=self.project.root)
         for tree, loop in busy.items():
             try:
-                loop["head"] = read("git", "rev-parse", "HEAD", cwd=tree)
+                if (read("git", "rev-parse", "--show-toplevel", cwd=tree) == tree
+                        and read("git", "rev-parse", "--path-format=absolute", "--git-common-dir", cwd=tree) == common):
+                    loop["head"] = read("git", "rev-parse", "HEAD", cwd=tree)
             except ReadError:
                 pass  # Keep the last readable head if the worktree disappears.
         gone = []

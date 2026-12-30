@@ -434,6 +434,10 @@ exec "{real_git}" "$@"
         self.fixture["check_runs"][-1] = {**rerun, "name": "extra"}
         self.assertIn("CI red: extra", self.cli("ready", "7", expected=1))
         self.assertIn("CI red: extra", self.execute_line(False))
+        # A different REST name cannot resolve the repeated rollup name.
+        self.fixture["check_runs"] = [lint]
+        self.assertIn("couldn't resolve repeated GitHub checks", self.cli("ready", "7", expected=1))
+        self.assertIn("couldn't resolve repeated GitHub checks", self.execute_line(False))
 
     def test_rework_status_and_compact_state(self):
         original = copy.deepcopy(self.fixture)
@@ -808,18 +812,34 @@ exec "{real_git}" "$@"
                 (self.directory / "watch.json").unlink()
 
     def test_watch_loop_removed_worktree(self):
-        loop = {str(self.build): {"epic": "EPIC-1", "pid": 123}}
+        tree = self.repo / "build"
+        self.git("worktree", "move", str(self.build), str(tree))
+        loop = {str(tree): {"epic": "EPIC-1", "pid": 123}}
         with self.watcher([loop]) as (watch, _):
             watch.poll_once()
         saved = json.loads((self.directory / "watch.json").read_text())
-        self.assertEqual(saved["busy"][str(self.build)].get("head"), self.head)
-        self.git("worktree", "remove", str(self.build))
+        self.assertEqual(saved["busy"][str(tree)].get("head"), self.head)
+        self.git("worktree", "remove", str(tree))
         self.fixture["pr"]["statusCheckRollup"][0].update(status="IN_PROGRESS", conclusion=None)
         self.write_fixture()
         with self.watcher([{}, {}, {}]) as (watch, _):
             for _ in range(3):
                 watch.poll_once()
             self.assertEqual(watch.data["events"], [])
+        # Git can read the enclosing checkout's HEAD when the folder returns.
+        tree.mkdir()
+        self.assertEqual(self.git("rev-parse", "HEAD", cwd=tree), self.main)
+        with self.watcher([{}]) as (watch, _):
+            watch.poll_once()
+            self.assertEqual(watch.data["events"], [])
+            self.assertEqual(watch.data["busy"][str(tree)]["head"], self.head)
+        # A different repository at the old worktree root is also unrelated.
+        self.git("clone", "-q", str(self.repo), str(tree))
+        self.assertEqual(self.git("rev-parse", "HEAD", cwd=tree), self.main)
+        with self.watcher([{}]) as (watch, _):
+            watch.poll_once()
+            self.assertEqual(watch.data["events"], [])
+            self.assertEqual(watch.data["busy"][str(tree)]["head"], self.head)
         self.fixture["pr"]["statusCheckRollup"][0].update(status="COMPLETED", conclusion="SUCCESS")
         self.write_fixture()
         with self.watcher([{}, {}]) as (watch, output):

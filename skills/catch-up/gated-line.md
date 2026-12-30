@@ -6,7 +6,7 @@ and before your next message whenever such a line stopped.
 ## Build it
 
 ```sh
-<approval command> | grep -Fx '<its success line>' && <readiness and judge check> && <head-pinned merge command>
+(approval=$(<approval command>) && [ "$(printf '%s\n' "$approval" | wc -l)" -eq 1 ] && printf '%s\n' "$approval" | grep -Fx '<its success line>' && <readiness and judge check> && <head-pinned merge command>)
 ```
 
 Match the tool's whole documented success line, so neither "Not approved"
@@ -25,10 +25,9 @@ merge to the reviewed head, using the project's merge method.
 Without a merge judge, keep the version and readiness checks. For fid
 projects using merge commits, use the line from orchestrate's
 [handover.md](../orchestrate/handover.md). For squash or rebase, use the
-generic form above with the project's method. Require successful approval
-with exactly its one receipt line, then the helper's read-only `check`
-with the report's original bindings and judge requirement. Keep the
-reviewed-head pin and any plan renewal steps.
+generic form above with the project's method and use the helper's read-only
+`check` with the report's original bindings and judge requirement. Keep
+the reviewed-head pin and any plan renewal steps.
 
 ## After it stops
 
