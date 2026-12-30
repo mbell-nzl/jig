@@ -205,10 +205,10 @@ The `fid-*.sh` scripts are additional shell entry points; run them with `sh`.
   after exporting `LOOP_BACKLOG_EPIC` and the agent settings the
   orchestration doc names. The loop files builders' "Left over" items; list
   the new tasks for the person's `fid accept`.
-- Before asking the person to merge, run `python3 <scripts>/fid-orch.py
-  ready <pr>`. Check the description against each criterion and read code
-  where major findings or other concerns warrant it. Add `--reason` (and `--epic-reason` if a
-  plan approval lapses) for the gated line. Report it with catch-up.
+- Before asking the person to merge, run `python3 <scripts>/fid-orch.py ready <pr>`.
+  Check each criterion's evidence and read code where major findings or concerns warrant it.
+  For merge commits add `--reason` (and `--epic-reason` if a plan approval lapses).
+  For squash or rebase use catch-up's [generic gated line](../catch-up/gated-line.md) with the project's method.
 - Give `after-merge.sh` `--fid <task>` only for a merge the person approved,
   to check the current approval came before the merge, and
   `--loop <worktree> <epic>` to restart the loop,

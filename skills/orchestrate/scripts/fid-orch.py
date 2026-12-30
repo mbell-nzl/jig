@@ -178,12 +178,14 @@ class Project:
         return prs
 
     def task(self, url):
+        changes = ("FROM review_rounds r WHERE r.task_id=i.id "
+                   "AND json_extract(r.record_json,'$.stream') IN ('primary','separate') "
+                   "AND json_extract(r.record_json,'$.verdict')='CHANGES'")
         rows = self.query("SELECT h.task_id AS task, h.id AS handoff, "
                           "json_extract(h.record_json,'$.head') AS head, i.lane, i.parent_id AS epic, i.status, "
-                          "(SELECT count(*) FROM review_rounds r WHERE r.task_id=i.id AND r.handoff_id=h.id "
-                          "AND h.rowid=(SELECT max(x.rowid) FROM handoffs x WHERE x.task_id=i.id) "
-                          "AND json_extract(r.record_json,'$.stream') IN ('primary','separate') "
-                          "AND json_extract(r.record_json,'$.verdict')='CHANGES') AS changes "
+                          f"(SELECT count(*) {changes} AND r.handoff_id=h.id "
+                          "AND h.rowid=(SELECT max(x.rowid) FROM handoffs x WHERE x.task_id=i.id)) AS changes, "
+                          f"(SELECT count(*) {changes}) AS changes_total "
                           "FROM handoffs h JOIN issues i ON i.id=h.task_id "
                           f"WHERE json_extract(h.record_json,'$.pr')={sql_text(url)} "
                           "ORDER BY h.rowid DESC LIMIT 1")
@@ -210,22 +212,20 @@ class Project:
         # completion time and ID, including superseded runs.
         pages = read_json("gh", "api", "--paginate", "--slurp",
                           f"repos/{self.repo}/commits/{pr['headRefOid']}/check-runs?filter=all&per_page=100", cwd=self.root)
-        latest, pending = {}, set()
+        latest = {}
         for page in pages:
             for run in page["check_runs"]:
                 name = run["name"]
-                if name not in repeats:
-                    continue
-                if run["status"] != "completed":
-                    pending.add(name)
-                else:
-                    key = (run["completed_at"], run["id"])
-                    if name not in latest or key > latest[name][0]:
-                        latest[name] = (key, {"name": name, "status": "COMPLETED", "conclusion": run["conclusion"].upper()})
-        if latest.keys() | pending != repeats:
+                # Any unfinished run outranks the completed runs for its name.
+                key = (run["status"] != "completed", run.get("completed_at") or "", run["id"])
+                if name not in latest or key > latest[name][0]:
+                    latest[name] = (key, run)
+        if not repeats <= latest.keys():
             raise ReadError("couldn't resolve repeated GitHub checks")
-        return [c for c in checks if c.get("status") != "COMPLETED" or check_name(c) not in repeats] + [
-            {"name": name, "status": "PENDING"} if name in pending else latest[name][1] for name in sorted(repeats)]
+        return [c for c in checks if c.get("status") is None or check_name(c) not in latest] + [
+            {"name": name, "status": "PENDING"} if key[0] else
+            {"name": name, "status": "COMPLETED", "conclusion": run["conclusion"].upper()}
+            for name, (key, run) in latest.items()]
 
     def assess(self, pr, task, tree=None):
         result = Assessment(task, [])
@@ -464,6 +464,7 @@ def state(project, include_watch=True):
     lines = []
     try:
         for pr in project.prs():
+            task = {}
             try:
                 task = project.task(pr["url"])
                 if task.get("task") in project.ignore:
@@ -471,9 +472,10 @@ def state(project, include_watch=True):
                 result = project.assess(pr, task)
                 reasons = [short for _, short in sorted(result.short, key=lambda item: item[0])]
                 standing = "READY for the person" if not reasons else "not ready: " + ", ".join(reasons)
-                lines.append(f"  #{pr['number']} {task.get('task', '')} {standing}")
             except ReadError as error:
-                lines.append(f"  #{pr['number']} not ready: {error}")
+                standing = f"not ready: {error}"
+            history = f" (sent back {task['changes_total']}x in all)" if task.get("changes_total") else ""
+            lines.append(f"  #{pr['number']} {task.get('task', '')}{history} {standing}")
         sections.append([f"Open PRs ({len(lines)})", *lines])
     except ReadError as error:
         sections.append([f"Open PRs: {error}"])
@@ -562,8 +564,10 @@ def command(project, pr, assessment, affected, reason, epic_reason):
 def ready(project, args):
     pr = project.gh("pr", "view", str(args.pr), "--json", PR_FIELDS + ",body")
     task = project.task(pr["url"])
-    assessment = project.assess(pr, task)
     print(f"#{pr['number']} {pr['title']}")
+    if task.get("changes_total"):
+        print(f"{task['task']} sent back {task['changes_total']}x in all")
+    assessment = project.assess(pr, task)
     affected = {}
     if task and assessment.show:
         print(f"{task['task']} {task['lane']} {task['handoff']} @{pr['headRefOid'][:8]}; fid checks from {assessment.tree}")
@@ -682,6 +686,11 @@ class Watch:
             busy[tree] = {**busy.get(tree, {}), **loop, "absent": 0}
             if "pid" not in loop:
                 busy[tree].pop("pid", None)
+        for tree, loop in busy.items():
+            try:
+                loop["head"] = read("git", "rev-parse", "HEAD", cwd=tree)
+            except ReadError:
+                pass  # Keep the last readable head if the worktree disappears.
         gone = []
         for tree in set(busy) - set(running):
             busy[tree]["absent"] += 1
@@ -689,21 +698,19 @@ class Watch:
                 gone.append(tree)
         if not gone:
             return
-        prs = self.project.prs()
+        prs = self.project.prs() if any(busy[tree].get("head") for tree in gone) else []
         for tree in gone:
             loop = busy[tree]
             # Match the stopped worktree's PR, including an unhanded-off PR.
-            try:
-                head = read("git", "rev-parse", "HEAD", cwd=tree)
-            except ReadError:
-                head = None
+            head = loop.get("head")
             pending = any(pr["headRefOid"] == head and self.project.task(pr["url"]).get("task") not in self.project.ignore
                           and ((not pr["isDraft"] and not pr["statusCheckRollup"])
                                or ci(self.project.checks(pr)) in {"running", "unknown"}) for pr in prs)
             if pending:
                 continue
             line, age = last_log(loop)
-            self.event(f"loop ended in {Path(tree).name} ({loop['epic']}): {line} ({age})")
+            note = "" if head else "; couldn't identify the loop's PR (no readable head)"
+            self.event(f"loop ended in {Path(tree).name} ({loop['epic']}): {line} ({age}){note}")
             del busy[tree]
 
     def decisions(self, now):
@@ -711,14 +718,16 @@ class Watch:
         prefix = ("SELECT p.rowid AS seq, p.id, p.kind, p.subject_id AS subject, p.decided_at AS at, "
                   "i.parent_id AS epic, json_extract(p.binding_json,'$.handoff_id') AS handoff "
                   "FROM person_decisions p JOIN issues i ON i.id=p.subject_id ")
-        if self.data["cursor"] is None:
+        if self.data["cursor"] is None or self.data["holds"] is None:
             # On the first watch, begin at the current ledger and recover
             # approvals for tasks still in review. Later starts use the saved
             # rowid (the projection's ordering, including same-second writes).
-            self.data["cursor"] = project.query("SELECT coalesce(max(rowid),0) AS seq FROM person_decisions")[0]["seq"]
-            self.data["recover"] = True
-        if self.data["holds"] is None:
-            self.data["holds"] = project.query("SELECT coalesce(max(rowid),0) AS seq FROM merge_holds")[0]["seq"]
+            positions = project.query("SELECT (SELECT coalesce(max(rowid),0) FROM person_decisions) AS cursor, "
+                                      "(SELECT coalesce(max(rowid),0) FROM merge_holds) AS holds")[0]
+            if self.data["cursor"] is None:
+                self.data.update(cursor=positions["cursor"], recover=True)
+            if self.data["holds"] is None:
+                self.data["holds"] = positions["holds"]
         cursor = self.data["cursor"]
         rows = []
         if self.data.get("recover"):

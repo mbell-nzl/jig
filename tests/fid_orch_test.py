@@ -399,7 +399,44 @@ exec "{real_git}" "$@"
                 self.assertIn("CI running", self.cli("ready", "7", expected=1))
                 self.assertIn("CI running", self.execute_line(False))
 
+    def test_mixed_checks_rest(self):
+        completed = {"name": "quality", "status": "completed", "conclusion": "success",
+                     "completed_at": "2026-12-30T02:00:00Z", "id": 20}
+        lint = {**completed, "name": "lint", "id": 30}
+        self.fixture["pr"]["statusCheckRollup"] *= 2
+        self.fixture["pr"]["statusCheckRollup"] += [
+            {"name": "lint", "status": "COMPLETED", "conclusion": "SUCCESS"},
+            {"context": "legacy", "state": "SUCCESS"}]
+        self.fixture["show"]["merge_readiness"]["required_github_checks"] += ["lint", "legacy"]
+        self.fixture["check_runs"] = [completed, {**completed, "id": 21}, lint]
+        self.cli("ready", "7", "--reason", "Reviewer's evidence; CI passed")
+        self.fixture["show"]["judge_rounds"][0].update(sealed=False, verdict="MERGE")
+        self.execute_line(True)
+        loop = {str(self.build): {"epic": "EPIC-1", "pid": 123}}
+        with self.watcher([loop]) as (watch, _):
+            watch.poll_once()
+        rerun = {**lint, "id": 31, "status": "queued", "completed_at": None, "conclusion": None}
+        self.fixture["check_runs"].append(rerun)
+        self.assertIn("CI running", self.cli("ready", "7", expected=1))
+        self.assertIn("CI running", self.execute_line(False))
+        with self.watcher([{}, {}, {}]) as (watch, _):
+            for _ in range(3):
+                watch.poll_once()
+            self.assertEqual(watch.data["events"], [])
+        rerun.update(status="completed", conclusion="failure", completed_at="2026-12-30T02:01:00Z")
+        self.assertIn("CI red: lint", self.cli("ready", "7", expected=1))
+        self.assertIn("CI red: lint", self.execute_line(False))
+        with self.watcher([{}, {}]) as (watch, output):
+            watch.run(1)
+            self.assertIn("loop ended", output.getvalue())
+            self.assertIn("CI red", output.getvalue())
+        # Even a name entirely absent from the rollup counts when REST is read.
+        self.fixture["check_runs"][-1] = {**rerun, "name": "extra"}
+        self.assertIn("CI red: extra", self.cli("ready", "7", expected=1))
+        self.assertIn("CI red: extra", self.execute_line(False))
+
     def test_rework_status_and_compact_state(self):
+        original = copy.deepcopy(self.fixture)
         for index in range(3):
             self.insert("INSERT INTO review_rounds VALUES (?,?,?,?)",
                         (f"RND-{index}", "TASK-1", "HOF-1", json.dumps({"stream": "primary", "verdict": "CHANGES"})))
@@ -412,6 +449,7 @@ exec "{real_git}" "$@"
         self.fixture["show"]["checks"][0]["satisfied"] = False
         ready = self.cli("ready", "7", expected=1)
         self.assertIn("changes asked for (3x)", ready)
+        self.assertIn("sent back 3x in all", ready)
         self.assertNotIn("did not report review readiness", ready)
         log = self.scratch / "loop.log"
         log.write_text("rework: TASK-1 (/long/path/" + "x" * 200 + ")\n")
@@ -419,8 +457,10 @@ exec "{real_git}" "$@"
             summary = self.cli("state")
         self.assertIn("rework: TASK-1", summary)
         self.assertNotIn("/long/path/", summary)
-        self.assertIn("#7 TASK-1 not ready: changes asked for (3x), in_progress", summary)
-        self.assertIn("fid unit missing", summary)
+        self.assertIn("#7 TASK-1 (sent back 3x in all) not ready: changes asked for (3x), in_progress", summary)
+        self.env["COLUMNS"] = "160"
+        self.assertIn("fid unit missing", self.cli("state"))
+        self.env["COLUMNS"] = "120"
         # The same review history on an earlier hand-off is no longer a
         # reason why the current PR is in progress.
         self.fixture["show"]["handoff"]["id"] = "HOF-2"
@@ -429,9 +469,28 @@ exec "{real_git}" "$@"
         ready = self.cli("ready", "7", expected=1)
         self.assertIn("task status is in_progress", ready)
         self.assertNotIn("changes asked for", ready)
+        self.assertIn("sent back 3x in all", ready)
         summary = self.cli("state")
-        self.assertIn("#7 TASK-1 not ready: in_progress", summary)
+        self.assertIn("#7 TASK-1 (sent back 3x in all) not ready: in_progress", summary)
         self.assertNotIn("changes asked for", summary)
+        # History is also visible when a fresh hand-off is ready.
+        rework = self.fixture
+        self.fixture = original
+        self.fixture["show"]["handoff"]["id"] = "HOF-2"
+        self.fixture["show"]["judge_rounds"][0]["handoff_id"] = "HOF-2"
+        self.sql("UPDATE issues SET status='in_review' WHERE id='TASK-1'")
+        ready = self.cli("ready", "7")
+        self.assertIn("READY for the person", ready)
+        self.assertIn("sent back 3x in all", ready)
+        self.assertIn("#7 TASK-1 (sent back 3x in all) READY for the person", self.cli("state"))
+        self.fixture = rework
+        self.sql("UPDATE issues SET status='in_progress' WHERE id='TASK-1'")
+        self.insert("INSERT INTO review_rounds VALUES (?,?,?,?)",
+                    ("RND-new", "TASK-1", "HOF-2", json.dumps({"stream": "separate", "verdict": "CHANGES"})))
+        ready = self.cli("ready", "7", expected=1)
+        self.assertIn("changes asked for (1x)", ready)
+        self.assertIn("sent back 4x in all", ready)
+        self.assertIn("#7 TASK-1 (sent back 4x in all) not ready: changes asked for (1x)", self.cli("state"))
         # The current hand-off can also move to a different PR, leaving the
         # old PR open with historical review rounds.
         self.sql("DELETE FROM handoffs WHERE id='HOF-2'")
@@ -440,9 +499,13 @@ exec "{real_git}" "$@"
         ready = self.cli("ready", "7", expected=1)
         self.assertIn("hand-off isn't current", ready)
         self.assertNotIn("changes asked for", ready)
+        self.assertIn("sent back 4x in all", ready)
         self.sql("UPDATE issues SET status='done' WHERE id='TASK-1'")
         self.fixture["show"]["issue"]["status"] = "done"
-        self.assertIn("task status is done", self.cli("ready", "7", expected=1))
+        ready = self.cli("ready", "7", expected=1)
+        self.assertIn("task status is done", ready)
+        self.assertIn("sent back 4x in all", ready)
+        self.assertIn("#7 TASK-1 (sent back 4x in all) not ready: done", self.cli("state"))
 
     def test_policy_supplied_by_fid(self):
         for lane, separate, reviews in (("routine", False, []), ("assured", False, ["primary"]),
@@ -529,6 +592,18 @@ exec "{real_git}" "$@"
                     calls = [args for name, _, args in map(json.loads, (self.scratch / "calls").read_text().splitlines())
                              if name == "fid" and args[0] == "show"]
                     self.assertEqual(len(calls), 1)
+
+    def test_saved_line_carried_judge(self):
+        self.configure(person="reader", judge=False, memory_mib=0, disk_free_mib={})
+        self.fixture["show"]["judge_rounds"] = []
+        self.cli("ready", "7", "--reason", "Reviewer's evidence; CI passed")
+        self.assertNotIn("--require-judge", self.line.read_text())
+        self.fixture["after_approval"] = copy.deepcopy(self.fixture["show"])
+        round_ = {"handoff_id": "HOF-earlier", "current": True, "sealed": False, "verdict": "HOLD"}
+        self.fixture["after_approval"]["judge_rounds"] = [round_]
+        self.assertIn("merge judge says HOLD", self.execute_line(False))
+        round_["current"] = False
+        self.execute_line(True)
 
     def test_saved_line_rechecks_readiness(self):
         self.cli("ready", "7", "--reason", "Reviewer's evidence; CI passed")
@@ -732,6 +807,32 @@ exec "{real_git}" "$@"
                     self.assertEqual(watch.data["busy"], {})
                 (self.directory / "watch.json").unlink()
 
+    def test_watch_loop_removed_worktree(self):
+        loop = {str(self.build): {"epic": "EPIC-1", "pid": 123}}
+        with self.watcher([loop]) as (watch, _):
+            watch.poll_once()
+        saved = json.loads((self.directory / "watch.json").read_text())
+        self.assertEqual(saved["busy"][str(self.build)].get("head"), self.head)
+        self.git("worktree", "remove", str(self.build))
+        self.fixture["pr"]["statusCheckRollup"][0].update(status="IN_PROGRESS", conclusion=None)
+        self.write_fixture()
+        with self.watcher([{}, {}, {}]) as (watch, _):
+            for _ in range(3):
+                watch.poll_once()
+            self.assertEqual(watch.data["events"], [])
+        self.fixture["pr"]["statusCheckRollup"][0].update(status="COMPLETED", conclusion="SUCCESS")
+        self.write_fixture()
+        with self.watcher([{}, {}]) as (watch, output):
+            watch.run(1)
+            self.assertIn("loop ended", output.getvalue())
+            self.assertNotIn("couldn't identify", output.getvalue())
+        # A driver can point at a worktree that never became readable.
+        with self.watcher([{str(self.build): {"epic": "EPIC-1", "driver": 123}}, {}, {}, {}]) as (watch, _):
+            for _ in range(4):
+                watch.poll_once()
+            self.assertEqual(len(watch.data["events"]), 1)
+            self.assertIn("couldn't identify the loop's PR", watch.data["events"][0])
+
     def test_watch_approved_merge_and_ci(self):
         self.env["ORCH_APPROVAL_WAIT"] = "300"
         with self.watcher([{}]) as (watch, _):
@@ -816,15 +917,17 @@ exec "{real_git}" "$@"
     def test_watch_first_cursor_race(self):
         self.decision("approve", identifier="PDN-old", binding={"handoff_id": "HOF-1"})
         self.decision("accept", identifier="PDN-old-accept")
+        self.sql("INSERT INTO merge_holds VALUES ('HLD-old','HOF-1')")
         self.env["ORCH_APPROVAL_WAIT"] = "300"
         with self.watcher([{}]) as (watch, _):
             query = watch.project.query
             def add_after_cursor(statement):
                 rows = query(statement)
-                if statement == "SELECT coalesce(max(rowid),0) AS seq FROM person_decisions":
+                if "max(rowid)" in statement and "FROM person_decisions" in statement:
                     self.decision("answer", identifier="PDN-new-answer")
                     self.decision("approve", identifier="PDN-new-approve", binding={"handoff_id": "HOF-1"})
                     self.decision("accept", identifier="PDN-new-accept")
+                    self.sql("INSERT INTO merge_holds VALUES ('HLD-new','HOF-1')")
                 elif "p.kind='approve'" in statement:
                     self.assertEqual([row["id"] for row in rows], ["PDN-old"])
                 return rows
@@ -832,8 +935,10 @@ exec "{real_git}" "$@"
                 watch.poll_once()
             self.assertEqual(watch.data["approved"]["TASK-1"]["id"], "PDN-new-approve")
             self.assertEqual(watch.data["cursor"], 5)
+            self.assertEqual(watch.data["holds"], 2)
             self.assertEqual(watch.data["events"], ["decision answer on TASK-1 (PDN-new-answer)",
-                                                    "decision accept on TASK-1 (PDN-new-accept)"])
+                                                    "decision accept on TASK-1 (PDN-new-accept)",
+                                                    "person placed a merge hold on TASK-1 (HLD-new)"])
         with self.watcher([{}]) as (watch, output):
             watch.run(1)
             self.assertIn("PDN-new-answer", output.getvalue())
