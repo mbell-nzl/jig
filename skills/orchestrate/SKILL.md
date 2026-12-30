@@ -26,15 +26,16 @@ At the start of every session:
 1. Read `docs/orchestration.md`, the orchestration doc. If there is none,
    read [orchestration-doc.md](orchestration-doc.md) and start one; nothing
    is delegated until the person merges it.
-2. Read the run log, `.orchestration/log.md`, back to the last pick-up.
-3. Watchers and sessions die silently with the session that started them,
-   so reconcile before acting. For each item in flight, check whether its
-   PR merged, whether CI passed on the merge, and what a stopped session
-   left (commits, a pushed branch, its `status` file). Do any step a dead
-   watcher missed; restart only the watchers still needed, keeping their
-   output and process IDs as step 5 says.
+2. Read [.orchestration/now.md's template and hand-over steps](handover.md),
+   then the main checkout's `now.md` and `guide.md` if present. If `now.md`
+   is missing, read the run log back to the last pick-up.
+3. Reconcile with live state before acting, using the pick-up steps in
+   [handover.md](handover.md) for your tracker. Check in-flight PRs, merge CI
+   and stopped sessions' result files. Restart still-needed watchers and do
+   any steps a dead watcher missed.
 
-Done when a new log entry gives each in-flight item's current state.
+Done when each in-flight item's current state is known and the next step
+from the hand-over is underway.
 
 ## 2. Plan
 
@@ -141,12 +142,13 @@ Done when the PR has merged with CI passing, or the person has it as
 
 ## Delegation
 
-The orchestration doc gives each delegation a date, a scope and a prefix.
+The orchestration doc gives each delegation a date and a scope, and a
+prefix for comments made from the person's account.
 
 - Act for the person only within a delegation's written terms. Anything
   outside them waits for the person, however harmless it looks.
-- Start each delegated act (a merge's comment, an answer) with the prefix,
-  and log it.
+- Use your own actor for delegated answers where the tracker supports it.
+  Prefix delegated acts made from the person's account, and log each act.
 - In projects without the loop, the person stops a delegated merge in
   flight by marking the PR draft.
   The merge script rechecks that state just before requesting the merge.
@@ -187,16 +189,13 @@ The orchestration doc gives each delegation a date, a scope and a prefix.
 
 The `fid-*.sh` scripts are additional shell entry points; run them with `sh`.
 
-- Start from `fid status`; catch-up's With fid says how to report it and
-  gives the person's commands. Read the ledger with `fid sql` when a command
-  shows too little.
+- At pick-up, run `python3 <scripts>/fid-orch.py state`. It wins over
+  `now.md`. Start `python3 <scripts>/fid-orch.py watch` in the background
+  (see [handover.md](handover.md)). Do the next step and report with catch-up.
 - The loop, `loops/loop.py` (see `loops/README.md`), builds and picks review
-  streams by policy, records rounds and routes rework. fid schedules each
-  lane's reviews: none for Routine unless test files change (then a
-  test-adequacy review), a code review for Standard, and a separate review
-  as well for Assured. Don't arrange reviews around the loop that fid doesn't
-  require. When a docs-only task changes what the project does, raise its
-  lane when filing it (see [plan-work](../plan-work/SKILL.md)). You still handle
+  streams by the project's policy, records rounds and routes rework. Use
+  fid's required reviews. When a docs-only task changes project behaviour,
+  raise its lane when filing it (see [plan-work](../plan-work/SKILL.md)). You still handle
   step 4's disagreements and decisions, check findings left without a fix
   session (including open minors after APPROVE), and ask for the whole kind
   to be closed when it recurs. fid posts the recorded rounds; use step 4's
@@ -206,6 +205,10 @@ The `fid-*.sh` scripts are additional shell entry points; run them with `sh`.
   after exporting `LOOP_BACKLOG_EPIC` and the agent settings the
   orchestration doc names. The loop files builders' "Left over" items; list
   the new tasks for the person's `fid accept`.
+- Before asking the person to merge, run `python3 <scripts>/fid-orch.py ready <pr>`.
+  Check each criterion's evidence and read code where major findings or concerns warrant it.
+  For merge commits add `--reason` (and `--epic-reason` if a plan approval lapses).
+  For squash or rebase use catch-up's [generic gated line](../catch-up/gated-line.md) with the project's method.
 - Give `after-merge.sh` `--fid <task>` only for a merge the person approved,
   to check the current approval came before the merge, and
   `--loop <worktree> <epic>` to restart the loop,
@@ -230,8 +233,10 @@ The `fid-*.sh` scripts are additional shell entry points; run them with `sh`.
   or delegation comment. The judge's call stays sealed until
   the person's first call, so never tell the person one before then. Log each delegated
   merge, so comparisons of the person's calls with the judge's leave it out.
-- Answer a parked question within a delegation with catch-up's `fid answer`
-  line, as the person's actor, starting with the prefix.
+- Answer a parked question within a delegation with
+  `fid answer --actor agent:orchestrator -- <task> '<answer>'`. Fid's project
+  settings must trust this actor under `[actors] orchestrators`.
+  If fid refuses, ask the person to answer.
 - A reviewer you start yourself gets the head's passing `fid check` record
   in its prompt, so it doesn't rerun those checks.
 - Before installing a newer fid, rehearse it on a ledger copy:
@@ -241,8 +246,3 @@ The `fid-*.sh` scripts are additional shell entry points; run them with `sh`.
   links or colons. Rehearse and install with no loop or fid command running,
   and keep the old binary. Rehearse a batch of the person's commands on a
   copy the same way.
-- `fid-approval.py` is an internal helper: run
-  `python3 <scripts>/fid-approval.py approval <issue-id> <repo> <pr> <head>`
-  (or `epic_approval <issue-id>`)
-  with that issue's `fid show --json` on stdin. It prints the approval
-  state and timestamp.

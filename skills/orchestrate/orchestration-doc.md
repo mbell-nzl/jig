@@ -3,14 +3,13 @@
 Read this when the project has no `docs/orchestration.md`, or when the
 person changes one of its standing rules.
 
-The orchestration doc holds the standing rules that are the person's to
-set: what they delegate, how sessions run and how they want reports. The
-run log holds what happened.
+The orchestration doc holds the standing rules and the run log holds what
+happened. See [handover.md](handover.md) for the local guide.
 
 1. Draft the doc from the template below, using what the person has told
    you and the project's files. Ask for what's missing one question at a
    time. Write "none" under Delegations until the person grants one, with
-   its date, scope and prefix in their words.
+   its date, scope and comment prefix (where needed) in their words.
 2. Add `.orchestration/` to the project's `.gitignore`: the run log,
    sessions, worktrees and watcher output stay out of git.
 3. Commit both on a branch, open a PR and give the person its merge
@@ -41,8 +40,8 @@ rules; this follows those rules without a delegation from <person>.
 <YYYY-MM-DD>" rather than deleting it.>
 
 - <YYYY-MM-DD>: <what the orchestrator may do for <person>, in their
-  words>. Scope: <which work, and until when>. Prefix: "<the text each
-  delegated act starts with>".
+  words>. Scope: <which work, and until when>. Prefix: "<the text for acts made
+  from the person's account>".
 
 ## Sessions
 
