@@ -234,8 +234,9 @@ The `fid-*.sh` scripts are additional shell entry points; run them with `sh`.
   the person's first call, so never tell the person one before then. Log each delegated
   merge, so comparisons of the person's calls with the judge's leave it out.
 - Answer a parked question within a delegation with
-  `fid answer --actor agent:orchestrator -- <task> '<answer>'`.
-  The person's own answer follows catch-up's `human:<name>` form.
+  `fid answer --actor agent:orchestrator -- <task> '<answer>'`. Fid's project
+  settings must trust this actor under `[actors] orchestrators`.
+  If fid refuses, ask the person to answer.
 - A reviewer you start yourself gets the head's passing `fid check` record
   in its prompt, so it doesn't rerun those checks.
 - Before installing a newer fid, rehearse it on a ledger copy:

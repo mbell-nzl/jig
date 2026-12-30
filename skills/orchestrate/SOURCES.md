@@ -15,7 +15,7 @@
 | 9 | fid: `docs/reset/2026-10-31-reset-decisions.md`, Work model and item 8 of What `done` requires | `b9d41d8963af28724a5c1cd00a3ca214e67b4502` | MIT; fid's root `LICENSE` |
 | 10 | jig: `docs/briefs/plan-sizing.md`, the brief for step 2's plan read, and Mark's decision of 2026-12-27 | `9f879c5ad46319c1c9ab1a6266d972d6ff8d6f14` | MIT; jig's root `LICENSE` |
 | 11 | fid's orchestrator's `notes/orch.py`, `notes/orch.json`, `notes/ORCHESTRATOR.md` and `notes/NOW.md` (paths as in `docs/briefs/orch-helper.md`) | not versioned; read 2026-12-31 | Mark's own notes, unpublished |
-| 12 | fid: `internal/mergeready/readiness.go`, `read.go`, `internal/show/merge_readiness.go`, `show.go`, `check_state.go`, `internal/reviewrecord/admission.go`, `judge.go`, `judge_currency.go`, `cmd/fid/sql.go`, `policy_test.go`, `internal/epicplan/record.go`, `snapshot.go`, `documents.go`, `migrations/0046_baseline.up.sql`, `0052_delegated_answers.up.sql`, `docs/specs/04_TRD_CONFIG.md`, `06_DESIGN_PLAN_CLI.md`, `LOOP_CONTRACT.md`, `loops/README.md` | `1a7c47069feafa31efe1753205097cb7cdb989d4` (also checked `mergeready/readiness.go` at `076b1dc3`, installed revision in source 11) | MIT; fid's root `LICENSE` |
+| 12 | fid: `internal/mergeready/readiness.go`, `read.go`, `internal/show/merge_readiness.go`, `show.go`, `check_state.go`, `internal/next/next.go`, `internal/journal/rework.go`, `internal/holdwork/allowance.go`, `internal/holds/holds.go`, `internal/reviewrecord/admission.go`, `judge.go`, `judge_currency.go`, `cmd/fid/sql.go`, `policy_test.go`, `internal/epicplan/record.go`, `snapshot.go`, `documents.go`, `migrations/0046_baseline.up.sql`, `0052_delegated_answers.up.sql`, `docs/specs/04_TRD_CONFIG.md`, `06_DESIGN_PLAN_CLI.md`, `LOOP_CONTRACT.md`, `loops/README.md` | `1a7c47069feafa31efe1753205097cb7cdb989d4` (also checked `mergeready/readiness.go` at `076b1dc3`, installed revision in source 11) | MIT; fid's root `LICENSE` |
 | 13 | jig: `docs/briefs/orch-helper.md`, `skills/orchestrate/`, `skills/catch-up/`, `tests/orchestrate_scripts_test.sh` | `ae13f680e125e02e21ec8a3657a049ca8f59d0f9` | MIT; jig's root `LICENSE` |
 
 Sources 4 to 6 are the documented checkouts under
@@ -86,7 +86,12 @@ for their distinct actions and their stricter merge/restart preconditions.
 `handover.md` takes the next-step, in-flight work, order, owed and ideas
 sections from NOW.md. The project's own guide and local settings stay in
 `.orchestration/`. Delegated answers now use `agent:orchestrator` and merges
-from the person's GitHub account retain their prefix.
+from the person's GitHub account retain their prefix. Round 1 of jig #29
+shares the readiness assessment with the saved line, checks the latest
+completed repeat check by time and ID, normalises paths as fid does with
+`path.Clean`, follows open approvals after a warning, and uses fid's linked
+builder holds to recognise rework resuming on the allowed task. The
+trusted `[actors] orchestrators` setting is from source 12.
 
 ## Where each note's rule now lives
 

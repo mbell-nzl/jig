@@ -14,7 +14,7 @@ Read the orchestration doc and guide at pick-up, then `now.md` and live
 state. For fid, use the helper below. Give the person this line to paste
 in the new session, from the project's checkout:
 
-> You're this project's new orchestrator. Run the orchestrate skill and do its Pick up steps. The old session is closed.
+> You're this project's new orchestrator. Read `.agents/skills/orchestrate/SKILL.md` and do its Pick up steps. The old session is closed.
 
 ## Template for `.orchestration/now.md`
 
@@ -52,8 +52,10 @@ fast-forward or restart after a merge, use `after-merge.sh` as step 5 says.
 `ready <pr>` checks live readiness, prints criteria and the description,
 and names any affected plan approval. With `--reason 'facts'` it saves the
 person's gated line in `.orchestration/line-<pr>.txt`. Add `--epic-reason`
-if a plan approval would lapse. Read the line with catch-up's
-[gated-line.md](../catch-up/gated-line.md). It is for the person to run.
+if a plan approval would lapse. The line runs the helper's read-only
+`check` after approval, using the same readiness checks and the report's
+original PR, hand-off, worktree and affected plan approvals. Read it with
+catch-up's [gated-line.md](../catch-up/gated-line.md). It is for the person to run.
 
 Optional settings in `.orchestration/orch.json`
 

@@ -107,23 +107,23 @@ Send when each of these holds:
   IDs. For each task you bring for approval, name the hand-off your report
   describes: `.result.handoff.id` from `fid show <task> --json`.
 - Read the merge judge from the same JSON: the last of `.result.judge_rounds`
-  whose `handoff_id` is that hand-off. A judge's verdict stays sealed until
-  the person's first call on the hand-off: an approval, a `fid hold` or an
+  whose `handoff_id` is that hand-off or whose `current` is true. A judge's
+  verdict stays sealed until the person's first call: an approval, a `fid hold` or an
   observed merge. If that round has `"sealed": true`, say it's sealed and
   that the gated line checks it. If it's revealed, report it as you would a
-  reviewer. If there's no round, say the line will stop after the approval
-  unless one is recorded first. Read it the same way after the line runs.
+  reviewer. Read the judge setting as described in orchestrate's
+  [handover.md](../orchestrate/handover.md). If a judge is due and there's no
+  round, the task waits for one. A judge-free project needs a judge check
+  only when a current round was recorded. Read the round the same way after
+  the line runs.
 - Give the person's fid commands with their actor and a facts-only reason.
   `fid approve` prints only `✓ Approved <task> · decision <id>` to standard
   output, where `<id>` is `PDN-` and six hex digits. It approves the task's
   latest hand-off, which its prompt shows as
   `Hand-off <hand-off> · <base>..<head>` before `Type <task> to approve:`.
-  fid has merge judges, so the gated line always checks one. Fill in the
-  task, the hand-off you named, the PR and the reviewed head:
-
-  ```sh
-  fid approve <task> --actor human:<name> --reason '<facts>' | grep -Ex '✓ Approved <task> · decision PDN-[0-9a-f]{6}' && fid show <task> --json | jq -n --arg h <hand-off> '(first(inputs) // ("Not merged: fid show gave no result.\n" | halt_error(1))).result as $r | if $r.handoff.id != $h then ("Not merged: the hand-off is now \($r.handoff.id // "unknown"), not \($h); ask for a fresh report.\n" | halt_error(1)) else ([($r.judge_rounds // [])[] | select(.handoff_id == $h)] | last | .verdict // "") as $v | if $v == "MERGE" then empty else ("Not merged: the merge judge on this hand-off says \(if $v == "" then "nothing yet (sealed or missing)" else $v end).\n" | halt_error(1)) end end' && gh pr merge <n> --repo <owner/repo> <merge method> --match-head-commit <sha>
-  ```
+  Use orchestrate's `scripts/fid-orch.py ready <pr> --reason '<facts>'` as
+  described in handover.md to write the gated line. It checks the current
+  hand-off and readiness after the approval, with a judge check when due.
 
   Just before the line, tell the person to type the task ID at the prompt
   only if it shows the hand-off you named, and otherwise to press Enter,

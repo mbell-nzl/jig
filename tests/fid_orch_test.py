@@ -86,20 +86,22 @@ elif name == 'gh':
                 assert expression == r'"\(.state) \(.headRefOid) \(.baseRefName) \(.isDraft)"', args
                 print(pr['state'], pr['headRefOid'], pr['baseRefName'], str(pr['isDraft']).lower())
         else:
-            output(data['pr'])
+            output(data.get('after_approval_pr', data['pr']) if os.environ.get('ORCH_TEST_EXECUTE_LINE') else data['pr'])
     elif args[:2] == ['pr', 'list']:
         assert '--state' in args and args[args.index('--state')+1] == 'open', args
         output([data['pr']] if data['pr']['state'] == 'OPEN' else [])
     elif args[:2] == ['run', 'list']:
         assert args[args.index('--branch')+1] == 'trunk', args
-        if '--commit' in args:
-            assert args[args.index('--commit')+1] == data['main'], args
-        output(data['runs'])
+        commit = args[args.index('--commit')+1] if '--commit' in args else None
+        output([run for run in data['runs'] if not commit or run['headSha'] == commit])
     elif args[:2] == ['api', 'repos/example/project/branches/trunk']:
         output({'commit': {'sha': data['main']}})
     elif args[0] == 'api' and args[1].startswith('repos/example/project/compare/trunk...'):
-        assert args[1].endswith(data['pr']['headRefOid']), args
+        pr = data.get('after_approval_pr', data['pr']) if os.environ.get('ORCH_TEST_EXECUTE_LINE') else data['pr']
+        assert args[1].endswith(pr['headRefOid']), args
         output({'behind_by': data['behind']})
+    elif args == ['api', '--paginate', '--slurp', f"repos/example/project/commits/{data['pr']['headRefOid']}/check-runs?filter=all&per_page=100"]:
+        output([{'check_runs': data['check_runs']}])
     elif args == ['api', '--paginate', '--slurp', 'repos/example/project/pulls/7/files?per_page=100']:
         output([data['files']])
     elif args[:2] == ['pr', 'merge'] and os.environ.get('ORCH_TEST_EXECUTE_LINE'):
@@ -156,7 +158,13 @@ class OrchTest(unittest.TestCase):
         real_git = shutil.which("git")
         self.assertIsNotNone(real_git)
         git_wrapper = self.bin / "git"
-        git_wrapper.write_text(f'#!/bin/sh\nGIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_SYSTEM=/dev/null GIT_ALLOW_PROTOCOL=file exec "{real_git}" "$@"\n')
+        git_wrapper.write_text(f'''#!/bin/sh
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_SYSTEM=/dev/null GIT_ALLOW_PROTOCOL=file
+if [ "$1" = fetch ] && [ -d "$ORCH_TEST_DIR/local.git" ]; then
+    exec "{real_git}" -c "url.$ORCH_TEST_DIR/local.git.insteadOf=https://github.com/example/project.git" "$@"
+fi
+exec "{real_git}" "$@"
+''')
         git_wrapper.chmod(0o755)
         for name in ("gh", "fid"):
             stub = self.bin / name
@@ -192,6 +200,7 @@ class OrchTest(unittest.TestCase):
             CREATE TABLE review_rounds(id TEXT, task_id TEXT, handoff_id TEXT, record_json TEXT);
             CREATE TABLE person_decisions(id TEXT, kind TEXT, actor TEXT, subject_id TEXT, decided_at TEXT, binding_json TEXT);
             CREATE TABLE merge_holds(id TEXT, handoff_id TEXT);
+            CREATE TABLE holds(id TEXT, task_id TEXT, since TEXT, replaces_hold_id TEXT, rework_at TEXT);
             INSERT INTO issues VALUES ('TASK-1','EPIC-1','assured','in_review','task');
             INSERT INTO issues VALUES ('EPIC-1',NULL,NULL,'in_progress','epic');
             INSERT INTO workflow_states VALUES ('epic','in_progress','started');""")
@@ -208,7 +217,7 @@ class OrchTest(unittest.TestCase):
                    "body": "Evidence for the criterion."},
             "main": self.main, "behind": 0, "files": [{"filename": "change"}],
             "runs": [{"headSha": self.main, "status": "completed", "conclusion": "success", "event": "push"}],
-            "show": {"issue": {"id": "TASK-1", "lane": "assured", "acceptance_criteria": [{"text": "Works"}]},
+            "show": {"issue": {"id": "TASK-1", "lane": "assured", "status": "in_review", "acceptance_criteria": [{"text": "Works"}]},
                      "handoff": handoff, "checks": [{"name": "unit", "required": True, "satisfied": True}],
                      "warnings": [], "merge_readiness": {"head": self.head, "missing": ["assured-lane", "judge-not-merge"],
                                                         "required_github_checks": ["quality"], "ready": False},
@@ -271,6 +280,18 @@ class OrchTest(unittest.TestCase):
         self.assertNotIn("\nREADY for", output)
         self.assertFalse(self.line.exists())
 
+    def execute_line(self, success):
+        self.write_fixture()
+        calls = self.scratch / "calls"
+        calls.write_text("")
+        result = subprocess.run(["sh", str(self.line)], cwd=self.scratch,
+                                env={**self.env, "ORCH_TEST_EXECUTE_LINE": "1"}, capture_output=True, text=True, timeout=20)
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode == 0, success, output)
+        self.assertEqual('"merge", "7"' in calls.read_text(), success, output)
+        self.assertNotIn("PRIVATE-VERDICT", output)
+        return output
+
     def test_ready_success_and_sealed_judge(self):
         output = self.cli("ready", "7", cwd=self.build)
         self.assertIn("READY for the person", output)
@@ -298,22 +319,35 @@ class OrchTest(unittest.TestCase):
                  ("pr", "statusCheckRollup", [{"name": "quality", "status": "IN_PROGRESS"}], "CI running"),
                  ("pr", "statusCheckRollup", [{"name": "quality", "status": "COMPLETED", "conclusion": "FAILURE"}], "CI red"),
                  ("pr", "statusCheckRollup", [{"name": "different", "status": "COMPLETED", "conclusion": "SUCCESS"}], "GitHub check quality"),
+                 ("pr", "statusCheckRollup", original["pr"]["statusCheckRollup"] + [{"name": "extra", "status": "COMPLETED", "conclusion": "FAILURE"}], "CI red"),
+                 ("pr", "statusCheckRollup", original["pr"]["statusCheckRollup"] + [{"name": "extra", "status": "IN_PROGRESS"}], "CI running"),
                  ("show", "handoff", {**original["show"]["handoff"], "id": "HOF-new"}, "hand-off isn't current"),
                  ("show", "checks", [{"name": "unit", "required": True, "satisfied": False}], "fid check unit"),
+                 ("show", "checks", None, "did not report checks"),
                  ("show", "judge_rounds", [], "no judge round"),
                  ("show", "merge_readiness", {}, "did not report review readiness"),
+                 ("show", "merge_readiness", {**original["show"]["merge_readiness"], "head": "f" * 40}, "did not report review readiness"),
+                 ("show", "merge_readiness", {**original["show"]["merge_readiness"], "missing": None}, "did not report review readiness"),
+                 ("show", "merge_readiness", {**original["show"]["merge_readiness"], "required_github_checks": None}, "did not report review readiness"),
                  ("show", "warnings", [{"kind": "checks-not-configured"}], "checks-not-configured")]
         for group, field, value, message in cases:
             with self.subTest(field=field, message=message):
                 self.fixture = copy.deepcopy(original)
                 self.fixture[group][field] = value
                 self.reject(message)
-        for missing in ("reviews-not-approved", "merge-held", "lane-changed", "base-not-current", "policy-unavailable"):
+        for missing in ("reviews-not-approved", "merge-held", "lane-changed", "base-not-current", "policy-unavailable", "epic-run-target"):
             with self.subTest(missing=missing):
                 self.fixture = copy.deepcopy(original)
                 self.fixture["show"]["merge_readiness"]["missing"].append(missing)
                 self.reject("NOT READY")
         self.fixture = copy.deepcopy(original)
+        real_read = orch.read
+        def moved(*args, cwd=None):
+            if args == ("git", "rev-parse", "HEAD") and cwd == str(self.build):
+                return self.main
+            return real_read(*args, cwd=cwd)
+        with mock.patch.object(orch, "read", side_effect=moved):
+            self.reject("worktree HEAD moved")
         self.fixture["behind"] = 1
         self.reject("behind trunk by 1")
         self.fixture["behind"] = 0
@@ -321,6 +355,61 @@ class OrchTest(unittest.TestCase):
         self.reject("no worktree")
         self.sql("DELETE FROM handoffs")
         self.reject("no hand-off")
+
+    def test_ready_identity(self):
+        url = "https://github.com/example/other/pull/7"
+        self.fixture["pr"]["url"] = url
+        handoff = self.fixture["show"]["handoff"]
+        handoff["pr"] = url
+        self.insert("INSERT INTO handoffs VALUES (?,?,?)", ("HOF-1", "TASK-1", json.dumps(handoff)))
+        self.reject("PR identity doesn't match")
+
+    def test_repeated_checks(self):
+        earlier = {"name": "quality", "status": "completed", "conclusion": "failure",
+                   "completed_at": "2026-12-30T02:00:00Z", "id": 20}
+        later = {**earlier, "conclusion": "success", "completed_at": "2026-12-30T02:01:00Z", "id": 10}
+        for tie in (False, True):
+            if tie:
+                later.update(completed_at=earlier["completed_at"], id=21)
+            for latest_result in ("success", "failure", "skipped"):
+                earlier["conclusion"] = "failure" if latest_result == "success" else "success"
+                later["conclusion"] = latest_result
+                for runs in ([earlier, later], [later, earlier]):
+                    with self.subTest(tie=tie, latest=latest_result, order=[r["id"] for r in runs]):
+                        self.fixture["check_runs"] = runs
+                        self.fixture["pr"]["statusCheckRollup"] = [
+                            {"name": r["name"], "status": "COMPLETED", "conclusion": r["conclusion"].upper(),
+                             "completedAt": r["completed_at"]} for r in runs]
+                        if latest_result == "success":
+                            self.assertIn("READY for the person", self.cli("ready", "7"))
+                        else:
+                            self.reject("GitHub check quality not successful")
+
+    def test_rework_status_and_compact_state(self):
+        for index in range(3):
+            self.insert("INSERT INTO review_rounds VALUES (?,?,?,?)",
+                        (f"RND-{index}", "TASK-1", "HOF-1", json.dumps({"stream": "primary", "verdict": "CHANGES"})))
+        del self.fixture["show"]["merge_readiness"]
+        self.fixture["show"]["issue"]["status"] = "in_progress"
+        self.sql("UPDATE issues SET status='in_progress' WHERE id='TASK-1'")
+        self.fixture["pr"]["statusCheckRollup"][0].update(conclusion="FAILURE")
+        self.fixture["pr"].update(isDraft=True, mergeStateStatus="BLOCKED")
+        self.fixture["behind"] = 1
+        self.fixture["show"]["checks"][0]["satisfied"] = False
+        ready = self.cli("ready", "7", expected=1)
+        self.assertIn("changes asked for (3x)", ready)
+        self.assertNotIn("did not report review readiness", ready)
+        log = self.scratch / "loop.log"
+        log.write_text("rework: TASK-1 (/long/path/" + "x" * 200 + ")\n")
+        with mock.patch.object(orch.Project, "loops", return_value={str(self.build): {"epic": "EPIC-1", "log": str(log)}}):
+            summary = self.cli("state")
+        self.assertIn("rework: TASK-1", summary)
+        self.assertNotIn("/long/path/", summary)
+        self.assertIn("#7 TASK-1 not ready: changes asked for (3x), in_progress", summary)
+        self.assertIn("fid unit missing", summary)
+        self.sql("UPDATE issues SET status='done' WHERE id='TASK-1'")
+        self.fixture["show"]["issue"]["status"] = "done"
+        self.assertIn("task status is done", self.cli("ready", "7", expected=1))
 
     def test_policy_supplied_by_fid(self):
         for lane, separate, reviews in (("routine", False, []), ("assured", False, ["primary"]),
@@ -354,7 +443,8 @@ class OrchTest(unittest.TestCase):
         subprocess.run(["sh", "-n", str(self.line)], check=True, env=self.env)
         revealed = copy.deepcopy(self.fixture["show"])
         revealed["judge_rounds"][0].update(sealed=False, verdict="MERGE")
-        for problem in ("cancelled", "nonzero", "moved", "hold", "sealed", "person hold", "retargeted", "success", "judge present", "no judge"):
+        for problem in ("cancelled", "nonzero", "trailing text", "extra line", "moved", "hold", "sealed", "person hold",
+                        "retargeted", "success", "judge present", "no judge"):
             with self.subTest(problem=problem):
                 self.fixture.pop("receipt", None)
                 self.fixture.pop("approval_exit", None)
@@ -364,6 +454,10 @@ class OrchTest(unittest.TestCase):
                     self.fixture["receipt"] = "Not approved"
                 elif problem == "nonzero":
                     self.fixture["approval_exit"] = 1
+                elif problem == "trailing text":
+                    self.fixture["receipt"] = "✓ Approved TASK-1 · decision PDN-abcdef trailing"
+                elif problem == "extra line":
+                    self.fixture["receipt"] = "✓ Approved TASK-1 · decision PDN-abcdef\nNot approved"
                 elif problem == "moved":
                     self.fixture["after_approval"]["handoff"]["id"] = "HOF-2"
                 elif problem in ("hold", "sealed"):
@@ -381,30 +475,73 @@ class OrchTest(unittest.TestCase):
                     self.fixture["show"]["judge_rounds"] = []
                     self.fixture["after_approval"]["judge_rounds"] = []
                     self.cli("ready", "7", "--reason", reason)
-                self.write_fixture()
-                (self.scratch / "calls").write_text("")
-                result = subprocess.run(["sh", str(self.line)], cwd=self.repo,
-                                        env={**self.env, "ORCH_TEST_EXECUTE_LINE": "1"}, capture_output=True, text=True)
                 success = problem in ("success", "no judge")
-                self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
-                self.assertEqual('"merge", "7"' in (self.scratch / "calls").read_text(), success)
+                result = self.execute_line(success)
                 if problem == "sealed":
-                    self.assertNotIn("HOLD", result.stdout + result.stderr)
+                    self.assertNotIn("HOLD", result)
+
+    def test_saved_line_rechecks_readiness(self):
+        self.cli("ready", "7", "--reason", "Reviewer's evidence; CI passed")
+        original = copy.deepcopy(self.fixture)
+        original["show"]["judge_rounds"][0].update(sealed=False, verdict="MERGE")
+        for change, message in (
+                ({"behind": 1}, "behind trunk"),
+                ({"pr": {"isDraft": True}}, "draft"),
+                ({"pr": {"state": "CLOSED"}}, "PR is CLOSED"),
+                ({"pr": {"mergeStateStatus": "DIRTY"}}, "GitHub says DIRTY"),
+                ({"pr": {"statusCheckRollup": [{"name": "quality", "status": "COMPLETED", "conclusion": "FAILURE"}]}}, "CI red"),
+                ({"pr": {"statusCheckRollup": [{"name": "quality", "status": "IN_PROGRESS"}]}}, "CI running"),
+                ({"pr": {"statusCheckRollup": [{"name": "different", "status": "COMPLETED", "conclusion": "SUCCESS"}]}}, "GitHub check quality"),
+                ({"show": {"checks": [{"name": "unit", "required": True, "satisfied": False}]}}, "fid check unit"),
+                ({"show": {"merge_readiness": {**original["show"]["merge_readiness"], "required_github_checks": ["new"]}}}, "GitHub check new"),
+                ({"show": {"warnings": [{"kind": "checks-not-configured"}]}}, "checks-not-configured"),
+                ({"pr": {"headRefOid": "f" * 40}}, "PR or hand-off moved")):
+            with self.subTest(message=message):
+                self.fixture = copy.deepcopy(original)
+                for group, value in change.items():
+                    if group in ("pr", "show"):
+                        self.fixture[group].update(value)
+                    else:
+                        self.fixture[group] = value
+                self.assertIn(message, self.execute_line(False))
+        self.fixture = copy.deepcopy(original)
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/other")
+        self.assertIn("default branch changed", self.execute_line(False))
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+        # Another registered worktree at the reviewed head cannot rescue the
+        # saved command's worktree after it has moved.
+        self.git("worktree", "add", "--detach", str(self.scratch / "other"), self.head)
+        self.git("checkout", "--detach", self.main, cwd=self.build)
+        self.assertIn("no worktree", self.execute_line(False))
+        self.git("checkout", "task", cwd=self.build)
+        self.sql("UPDATE issues SET status='in_progress' WHERE id='TASK-1'")
+        self.assertIn("task status is in_progress", self.execute_line(False))
+        self.sql("UPDATE issues SET status='in_review' WHERE id='TASK-1'")
+        self.insert("INSERT INTO handoffs VALUES (?,?,?)",
+                    ("HOF-new", "TASK-1", json.dumps({**original["show"]["handoff"], "id": "HOF-new"})))
+        self.assertIn("PR or hand-off moved", self.execute_line(False))
+
+    def plan_binding(self):
+        binding = {"snapshot": {"documents": {"files": [{"path": "./docs/../brief.md"}]},
+                                "validations": [{"recipe": "docs//./recipe.md"}]}}
+        self.decision("approve-epic", "EPIC-1", "PDN-plan", binding)
 
     def test_reason_and_plan_approval(self):
         for reason in ('$HOME', '`echo x`', 'a\nb', 'a"b', '!', '<file>', '\\', ' '):
             with self.subTest(reason=reason):
                 self.assertIn("reason must", self.cli("ready", "7", "--reason", reason, expected=1))
                 self.assertFalse(self.line.exists())
-        binding = {"snapshot": {"documents": {"files": [{"path": "brief.md"}]},
-                                "validations": [{"recipe": "recipe.md"}]}}
-        self.insert("INSERT INTO person_decisions VALUES (?,?,?,?,?,?)", ("PDN-plan", "approve-epic", "human:reader", "EPIC-1",
-                                                                           "2026-12-30T02:00:00Z", json.dumps(binding)))
-        self.fixture["files"] = [{"filename": "new.md", "previous_filename": "brief.md"}, {"filename": "recipe.md"}]
-        output = self.cli("ready", "7", "--reason", "facts", expected=1)
-        self.assertIn("EPIC-1's plan approval covers", output)
-        self.assertIn("--epic-reason", output)
-        self.assertFalse(self.line.exists())
+        self.plan_binding()
+        for files, covered in (([{"filename": "new.md", "previous_filename": "brief.md"}], "brief.md"),
+                               ([{"filename": "brief.md", "previous_filename": "old.md"}], "brief.md"),
+                               ([{"filename": "docs/recipe.md"}], "docs/recipe.md")):
+            with self.subTest(files=files):
+                self.fixture["files"] = files
+                output = self.cli("ready", "7", "--reason", "facts", expected=1)
+                self.assertIn(f"changes {covered}, which EPIC-1's plan approval covers", output)
+                self.assertIn("--epic-reason", output)
+                self.assertFalse(self.line.exists())
+        self.fixture["files"] = [{"filename": "new.md", "previous_filename": "brief.md"}, {"filename": "docs/recipe.md"}]
         self.cli("ready", "7", "--reason", "Reviewer's evidence; CI passed", "--epic-reason", "Updated plan")
         self.assertIn("fid epic approve EPIC-1 --actor human:reader --reason 'Updated plan'", self.line.read_text())
         self.assertIn("git fetch -q origin trunk", self.line.read_text())
@@ -413,8 +550,7 @@ class OrchTest(unittest.TestCase):
         # the plan approval. The git wrapper disallows every network protocol.
         remote = self.scratch / "local.git"
         self.git("init", "-q", "--bare", "-b", "trunk", str(remote), cwd=self.scratch)
-        self.git("remote", "set-url", "origin", str(remote))
-        self.git("push", "-q", "origin", "trunk")
+        self.git("push", "-q", str(remote), "trunk")
         revealed = copy.deepcopy(self.fixture["show"])
         revealed["judge_rounds"][0].update(sealed=False, verdict="MERGE")
         self.fixture["after_approval"] = revealed
@@ -423,10 +559,17 @@ class OrchTest(unittest.TestCase):
             self.write_fixture()
             calls = self.scratch / "calls"
             calls.write_text("")
-            result = subprocess.run(["sh", str(self.line)], cwd=self.repo,
-                                    env={**self.env, "ORCH_TEST_EXECUTE_LINE": "1"}, capture_output=True, text=True)
+            result = subprocess.run(["sh", str(self.line)], cwd=self.scratch,
+                                    env={**self.env, "ORCH_TEST_EXECUTE_LINE": "1"}, capture_output=True, text=True, timeout=20)
             self.assertEqual(result.returncode == 0, confirmed, result.stdout + result.stderr)
             self.assertEqual('"epic", "approve"' in calls.read_text(), confirmed)
+
+    def test_saved_line_rechecks_plan_approval(self):
+        self.fixture["files"] = [{"filename": "new.md", "previous_filename": "brief.md"}]
+        self.cli("ready", "7", "--reason", "Reviewer's evidence; CI passed")
+        self.fixture["show"]["judge_rounds"][0].update(sealed=False, verdict="MERGE")
+        self.plan_binding()
+        self.assertIn("affected plan approvals changed", self.execute_line(False))
 
     def test_read_only(self):
         def snapshot():
@@ -435,6 +578,7 @@ class OrchTest(unittest.TestCase):
         before = snapshot()
         self.cli("state", external=True)
         self.cli("ready", "7", "--reason", "facts", external=True)
+        self.cli("check", "7", "TASK-1", "HOF-1", self.head, "example/project", "trunk", str(self.build), "{}", external=True)
         self.cli("watch", "0.1", external=True)
         self.assertEqual(before, snapshot())
         for name, _, args in map(json.loads, (self.scratch / "calls").read_text().splitlines()):
@@ -493,13 +637,32 @@ class OrchTest(unittest.TestCase):
             watch.poll_once()
         self.decision("approve", binding={"handoff_id": "HOF-1"})
         self.fixture["pr"].update(state="MERGED", mergeCommit={"oid": self.main})
+        # The default-branch tip has advanced past this merge, and its push
+        # CI is green. The approved PR's own merge is still unsettled.
+        self.fixture["main"] = "a" * 40
         self.fixture["runs"][0].update(status="in_progress", conclusion="")
+        self.fixture["runs"].append({"headSha": self.fixture["main"], "status": "completed", "conclusion": "success", "event": "push"})
         self.write_fixture()
         with self.watcher([{}]) as (watch, _):
             watch.poll_once()
             self.assertEqual(watch.data["events"], [])
             self.assertIn("TASK-1", watch.data["approved"])
+        self.assertTrue(any(args[:2] == ["run", "list"] and "--commit" in args and args[args.index("--commit")+1] == self.main
+                            for name, _, args in map(json.loads, (self.scratch / "calls").read_text().splitlines()) if name == "gh"))
         self.fixture["runs"][0].update(status="completed", conclusion="success")
+        # Another visible run can finish later than the push run.
+        self.fixture["runs"][0]["event"] = "workflow_dispatch"
+        self.write_fixture()
+        with self.watcher([{}]) as (watch, _):
+            watch.poll_once()
+            self.assertEqual(watch.data["events"], [])
+        self.fixture["runs"][0]["event"] = "push"
+        self.fixture["runs"].append({"headSha": self.main, "status": "queued", "conclusion": "", "event": "workflow_dispatch"})
+        self.write_fixture()
+        with self.watcher([{}]) as (watch, _):
+            watch.poll_once()
+            self.assertEqual(watch.data["events"], [])
+        self.fixture["runs"][-1].update(status="completed", conclusion="success")
         self.write_fixture()
         with self.watcher([{}, {}]) as (watch, output):
             watch.run(1)
@@ -507,6 +670,75 @@ class OrchTest(unittest.TestCase):
             self.assertIn("trunk CI: success", output.getvalue())
             self.assertNotIn("HOLD", output.getvalue())
             self.assertEqual(watch.data["approved"], {})
+
+    def test_watch_keeps_approval_after_warning(self):
+        with self.watcher([{}]) as (watch, _):
+            watch.poll_once()
+        self.decision("approve", binding={"handoff_id": "HOF-1"})
+        self.env["ORCH_WAIT"] = "1"
+        self.assertIn("not merged", self.cli("watch", "1", report_state=False))
+        self.assertIn("nothing needed you", self.cli("watch", "1", report_state=False))
+        approvals = json.loads((self.directory / "watch.json").read_text())["approved"]
+        self.assertIn("TASK-1", approvals)
+        self.assertTrue(approvals["TASK-1"]["warned"])
+        self.fixture["pr"].update(state="MERGED", mergeCommit={"oid": self.main})
+        self.assertIn("approved and merged", self.cli("watch", "1", report_state=False))
+        self.assertIn("nothing needed you", self.cli("watch", "1", report_state=False))
+        self.fixture["pr"]["state"] = "OPEN"
+        self.decision("approve", identifier="PDN-second", binding={"handoff_id": "HOF-1"})
+        self.assertIn("not merged", self.cli("watch", "1", report_state=False))
+        self.fixture["pr"]["state"] = "CLOSED"
+        self.assertIn("closed, not merged", self.cli("watch", "1", report_state=False))
+        self.assertEqual(json.loads((self.directory / "watch.json").read_text())["approved"], {})
+
+    def test_watch_rework_allowance_follows_task(self):
+        self.env["ORCH_ALLOWANCE_WAIT"] = "300"
+        self.sql("INSERT INTO issues VALUES ('TASK-2','EPIC-1','assured','in_progress','task');"
+                 "INSERT INTO holds VALUES ('old','TASK-1','2026-12-30T01:00:00Z',NULL,'2026-12-30T02:00:00Z');"
+                 "INSERT INTO holds VALUES ('old2','TASK-2','2026-12-30T01:00:00Z',NULL,'2026-12-30T02:00:00Z');")
+        with self.watcher([{}]) as (watch, _):
+            watch.poll_once()
+        self.decision("rework-allowance")
+        self.sql("INSERT INTO holds VALUES ('other','TASK-2','2026-12-30T04:00:00Z','old2',NULL)")
+        loop = {str(self.build): {"epic": "EPIC-1", "pid": 123}}
+        with self.watcher([loop]) as (watch, _):
+            watch.poll_once()
+            self.assertIn("TASK-1", watch.data["allowed"])
+            self.assertEqual(watch.data["events"], [])
+        self.sql("INSERT INTO holds VALUES ('resumed','TASK-1','2026-12-30T04:00:00Z','old',NULL)")
+        with self.watcher([{}]) as (watch, _):
+            watch.poll_once()
+            self.assertEqual(watch.data["allowed"], {})
+            self.assertEqual(watch.data["events"], [])
+
+    def test_watch_first_cursor_race(self):
+        self.decision("approve", identifier="PDN-old", binding={"handoff_id": "HOF-1"})
+        self.decision("accept", identifier="PDN-old-accept")
+        self.env["ORCH_APPROVAL_WAIT"] = "300"
+        with self.watcher([{}]) as (watch, _):
+            query = watch.project.query
+            def add_after_cursor(statement):
+                rows = query(statement)
+                if statement == "SELECT coalesce(max(rowid),0) AS seq FROM person_decisions":
+                    self.decision("answer", identifier="PDN-new-answer")
+                    self.decision("approve", identifier="PDN-new-approve", binding={"handoff_id": "HOF-1"})
+                    self.decision("accept", identifier="PDN-new-accept")
+                elif "p.kind='approve'" in statement:
+                    self.assertEqual([row["id"] for row in rows], ["PDN-old"])
+                return rows
+            with mock.patch.object(watch.project, "query", side_effect=add_after_cursor):
+                watch.poll_once()
+            self.assertEqual(watch.data["approved"]["TASK-1"]["id"], "PDN-new-approve")
+            self.assertEqual(watch.data["cursor"], 5)
+            self.assertEqual(watch.data["events"], ["decision answer on TASK-1 (PDN-new-answer)",
+                                                    "decision accept on TASK-1 (PDN-new-accept)"])
+        with self.watcher([{}]) as (watch, output):
+            watch.run(1)
+            self.assertIn("PDN-new-answer", output.getvalue())
+            self.assertNotIn("* decision accept on TASK-1 (PDN-old-accept)", output.getvalue())
+        with self.watcher([{}]) as (watch, _):
+            watch.poll_once()
+            self.assertEqual(watch.data["events"], [])
 
     def test_watch_decisions_and_resource_warnings(self):
         self.env["ORCH_WAIT"] = "1"
@@ -532,12 +764,56 @@ class OrchTest(unittest.TestCase):
         self.configure(person="reader", memory_mib=0, disk_free_mib={})
         self.assertIn("can't read the ledger", self.cli("watch", "1"))
 
+    def test_watch_warning_grace(self):
+        self.configure(person="reader", memory_mib=10**12, disk_free_mib={str(self.scratch): 10**12})
+        with self.watcher([{}] * 6) as (watch, _):
+            for _ in range(4):
+                watch.poll_once()
+                self.assertEqual(watch.data["events"], [])
+            watch.poll_once()
+            self.assertEqual(len(watch.data["events"]), 2)
+            self.assertTrue(any("LOW MEMORY" in e for e in watch.data["events"]))
+            self.assertTrue(any("LOW DISK" in e for e in watch.data["events"]))
+            watch.poll_once()
+            self.assertEqual(len(watch.data["events"]), 2)
+        self.configure(person="reader", memory_mib=0, disk_free_mib={})
+        self.fixture["sql_fail"] = True
+        self.write_fixture()
+        with self.watcher([{}] * 4) as (watch, _):
+            count = len(watch.data["events"])
+            for _ in range(3):
+                watch.poll_once()
+                self.assertEqual(len(watch.data["events"]), count)
+            watch.poll_once()
+            self.assertIn("can't read the ledger", watch.data["events"][-1])
+
     def test_ignore(self):
+        self.env["ORCH_APPROVAL_WAIT"] = self.env["ORCH_ALLOWANCE_WAIT"] = "300"
+        with self.watcher([{}]) as (watch, _):
+            watch.poll_once()
+        self.decision("accept", subject="EPIC-1", identifier="PDN-visible")
+        self.assertIn("PDN-visible", self.cli("watch", "1", report_state=False))
+        self.decision("approve", identifier="PDN-approve", binding={"handoff_id": "HOF-1"})
+        self.decision("rework-allowance", identifier="PDN-allowance")
+        with self.watcher([{}]) as (watch, _):
+            watch.poll_once()
+            self.assertIn("TASK-1", watch.data["approved"])
+            self.assertIn("TASK-1", watch.data["allowed"])
+        self.decision("accept", identifier="PDN-pending")
+        self.decision("answer", identifier="PDN-fourth")
+        with self.watcher([{}]) as (watch, _):
+            watch.poll_once()
+            self.assertTrue(watch.data["events"])
         self.configure(person="reader", ignore=["TASK-1"], memory_mib=0, disk_free_mib={})
+        self.decision("accept", identifier="PDN-fifth")
+        self.assertIn("PDN-visible", self.cli("state"))
         self.assertNotIn("TASK-1", self.cli("state"))
         self.env["ORCH_WAIT"] = "1"
-        self.cli("watch", "1")
-        self.decision("accept")
+        self.assertIn("nothing needed you", self.cli("watch", "1", report_state=False))
+        saved = json.loads((self.directory / "watch.json").read_text())
+        self.assertEqual(saved["approved"], {})
+        self.assertEqual(saved["allowed"], {})
+        self.decision("accept", identifier="PDN-ignored")
         self.assertIn("nothing needed you", self.cli("watch", "1"))
 
     def test_watch_delivers_persisted_event(self):

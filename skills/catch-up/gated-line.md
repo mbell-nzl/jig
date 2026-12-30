@@ -21,7 +21,9 @@ stops the line, saying why, if a newer version has arrived since the report,
 and whenever it can't read a verdict: none recorded or revealed yet, a
 failed read or output it can't parse.
 
-Without a merge judge, the line drops `<judge check> &&`.
+Without a merge judge, the line still checks the current version and any
+other readiness gates. For fid, use the line from orchestrate's
+[handover.md](../orchestrate/handover.md).
 
 ## After it stops
 
@@ -30,7 +32,8 @@ again. Open your next message with why the line stopped, and the judge's
 view if it has one. Give the merge command on its own, for the person to run
 if they still want to merge, only when the version your report named is
 still current and you can report the judge's revealed verdict on it or
-confirm the judge recorded none. If the version changed, write a fresh
+confirm the judge recorded none. Check readiness again before giving the
+merge command. If the version changed, write a fresh
 report on the new one instead. If you still can't read the version or the
 verdict, say what failed, and keep the PR's status line at "not ready: <what
 failed>" until you can.

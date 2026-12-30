@@ -7,6 +7,7 @@ import json
 import math
 import os
 from pathlib import Path
+import posixpath
 import re
 import shlex
 import shutil
@@ -25,12 +26,12 @@ FAILING = {"FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STA
 # Only conditions independent of the judge and applicable to a person's
 # merge. The other fid conditions concern automatic merge delegation.
 READINESS_BLOCKERS = {
-    "reviews-not-approved": "required reviews haven't approved",
-    "merge-held": "person placed a merge hold",
-    "lane-changed": "lane changed since hand-off",
-    "policy-unavailable": "project policy unavailable",
-    "base-not-current": "hand-off base is not current",
-    "epic-run-target": "hand-off targets an epic branch",
+    "merge-held": ("person placed a merge hold", "merge held"),
+    "reviews-not-approved": ("required reviews haven't approved", "reviews missing"),
+    "lane-changed": ("lane changed since hand-off", "lane changed"),
+    "policy-unavailable": ("project policy unavailable", "policy unavailable"),
+    "base-not-current": ("hand-off base is not current", "stale base"),
+    "epic-run-target": ("hand-off targets an epic branch", "epic branch"),
 }
 
 
@@ -85,6 +86,10 @@ def save(path, contents):
                 temp.unlink()
 
 
+def check_name(check):
+    return check.get("name") or check.get("context") or "unnamed"
+
+
 def ci(checks):
     """Keep pending separate from failure: watch must wait for *all* checks."""
     states = []
@@ -98,7 +103,7 @@ def ci(checks):
             state = "PENDING"
         else:
             state = "UNKNOWN"
-        states.append((check.get("name") or check.get("context") or "unnamed", state))
+        states.append((check_name(check), state))
     if any(state in PENDING for _, state in states):
         return "running"
     if any(state not in PASSING | FAILING for _, state in states):
@@ -116,6 +121,11 @@ class Assessment:
     show: dict = dataclasses.field(default_factory=dict)
     tree: str = ""
     judge: bool = False
+    short: list = dataclasses.field(default_factory=list)
+
+    def block(self, detail, short=None, priority=1):
+        self.problems.append(detail)
+        self.short.append((priority, short or detail))
 
 
 class Project:
@@ -169,7 +179,10 @@ class Project:
 
     def task(self, url):
         rows = self.query("SELECT h.task_id AS task, h.id AS handoff, "
-                          "json_extract(h.record_json,'$.head') AS head, i.lane, i.parent_id AS epic "
+                          "json_extract(h.record_json,'$.head') AS head, i.lane, i.parent_id AS epic, i.status, "
+                          "(SELECT count(*) FROM review_rounds r WHERE r.task_id=i.id "
+                          "AND json_extract(r.record_json,'$.stream') IN ('primary','separate') "
+                          "AND json_extract(r.record_json,'$.verdict')='CHANGES') AS changes "
                           "FROM handoffs h JOIN issues i ON i.id=h.task_id "
                           f"WHERE json_extract(h.record_json,'$.pr')={sql_text(url)} "
                           "ORDER BY h.rowid DESC LIMIT 1")
@@ -186,77 +199,111 @@ class Project:
             row["findings"] = json.loads(row["findings"] or "[]")
         return rows
 
-    def assess(self, pr, task):
+    def checks(self, pr):
+        checks = pr["statusCheckRollup"]
+        counts = collections.Counter(check_name(c) for c in checks if c.get("status") == "COMPLETED")
+        repeats = {name for name, count in counts.items() if count > 1}
+        if not repeats:
+            return checks
+        # gh's rollup does not expose check run IDs. REST gives the exact
+        # completion time and ID, including superseded runs.
+        pages = read_json("gh", "api", "--paginate", "--slurp",
+                          f"repos/{self.repo}/commits/{pr['headRefOid']}/check-runs?filter=all&per_page=100", cwd=self.root)
+        latest = {}
+        for page in pages:
+            for run in page["check_runs"]:
+                name = run["name"]
+                if name in repeats and run["status"] == "completed":
+                    key = (run["completed_at"], run["id"])
+                    if name not in latest or key > latest[name][0]:
+                        latest[name] = (key, {"name": name, "status": "COMPLETED", "conclusion": run["conclusion"].upper()})
+        if latest.keys() != repeats:
+            raise ReadError("couldn't resolve repeated GitHub checks")
+        return [c for c in checks if c.get("status") != "COMPLETED" or check_name(c) not in repeats] + [
+            check for _, check in latest.values()]
+
+    def assess(self, pr, task, tree=None):
         result = Assessment(task, [])
-        bad = result.problems
+        bad = result.block
         if pr["url"] != f"https://github.com/{self.repo}/pull/{pr['number']}":
-            bad.append("PR identity doesn't match this repository")
+            bad("PR identity doesn't match this repository", "wrong PR", 0)
         if pr["state"] != "OPEN":
-            bad.append("PR is " + pr["state"])
+            bad("PR is " + pr["state"], priority=0)
         if pr["baseRefName"] != self.default:
-            bad.append(f"targets {pr['baseRefName']}, expected {self.default}")
+            bad(f"targets {pr['baseRefName']}, expected {self.default}", "wrong target", 0)
         if pr["isDraft"]:
-            bad.append("draft")
+            bad("draft")
         if pr["mergeStateStatus"] != "CLEAN":
-            bad.append("GitHub says " + pr["mergeStateStatus"])
+            bad("GitHub says " + pr["mergeStateStatus"], "GitHub " + pr["mergeStateStatus"])
         head = pr["headRefOid"]
         comparison = read_json("gh", "api", f"repos/{self.repo}/compare/{url_quote(self.default, safe='')}...{head}", cwd=self.root)
         if comparison.get("behind_by") != 0:
-            bad.append(f"behind {self.default} by {comparison.get('behind_by', '?')}")
-        checks = pr["statusCheckRollup"]
+            bad(f"behind {self.default} by {comparison.get('behind_by', '?')}", f"behind {comparison.get('behind_by', '?')}")
+        checks = self.checks(pr)
         status = ci(checks)
         if status != "green":
-            bad.append("CI " + status)
+            bad("CI " + status, "CI " + status.partition(":")[0])
         if not task:
-            bad.append("no hand-off")
+            bad("no hand-off", priority=0)
             return result
+        task_status = task["status"]
+        if task_status != "in_review":
+            if task["status"] == "in_progress" and task["changes"]:
+                bad(f"changes asked for ({task['changes']}x)", priority=0)
+            bad(f"task status is {task['status']}", task["status"], 0)
         if task["head"] != head:
-            bad.append("PR head isn't the handed-off version")
-        trees = [tree["worktree"] for tree in self.worktrees() if tree.get("HEAD") == head and not tree.get("prunable")]
+            bad("PR head isn't the handed-off version", "head moved", 0)
+        trees = [entry["worktree"] for entry in self.worktrees() if entry.get("HEAD") == head
+                 and not entry.get("prunable") and (tree is None or entry["worktree"] == tree)]
         if not trees:
-            bad.append(f"no worktree at {head[:8]} for fid's checks")
+            bad(f"no worktree at {head[:8]} for fid's checks", "no worktree", 0)
             return result
         result.tree = trees[0]
         show = result.show = self.fid("show", task["task"], cwd=result.tree)
+        if show["issue"]["status"] != task_status:
+            task_status = show["issue"]["status"]
+            bad(f"task status changed to {task_status} during the check", f"status {task_status}", 0)
         handoff = show.get("handoff") or {}
         if (show["issue"]["id"], handoff.get("id"), handoff.get("head"), handoff.get("pr")) != (
                 task["task"], task["handoff"], head, pr["url"]):
-            bad.append("hand-off isn't current")
+            bad("hand-off isn't current", "hand-off moved", 0)
         if read("git", "rev-parse", "HEAD", cwd=result.tree) != head:
-            bad.append("worktree HEAD moved during the check")
+            bad("worktree HEAD moved during the check", "worktree moved", 0)
         # fid computes reviews-not-approved from the frozen profiles, review
         # currency, dispositions and separate-review policy. Never use Ready
         # or judge-not-merge: both depend on the sealed judge's verdict.
         readiness = show.get("merge_readiness") or {}
-        if (readiness.get("head") != head or not isinstance(readiness.get("missing"), list)
+        if task_status != "in_review":
+            pass  # fid reports merge readiness only for tasks in review.
+        elif (readiness.get("head") != head or not isinstance(readiness.get("missing"), list)
                 or not isinstance(readiness.get("required_github_checks"), list)):
-            bad.append("fid did not report review readiness for this head")
+            bad("fid did not report review readiness for this head", "readiness missing", 0)
         else:
-            for key, message in READINESS_BLOCKERS.items():
+            for key, (message, short) in READINESS_BLOCKERS.items():
                 if key in readiness["missing"]:
-                    bad.append(message)
+                    bad(message, short, 0)
             successful = {c.get("name") or c.get("context") for c in checks
                           if (c.get("status") == "COMPLETED" and c.get("conclusion") == "SUCCESS")
                           or c.get("state") == "SUCCESS"}
             for name in readiness.get("required_github_checks", []):
                 if name not in successful:
-                    bad.append(f"GitHub check {name} not successful")
+                    bad(f"GitHub check {name} not successful", f"{name} missing")
         # Even an explicitly judge-free project must honour a recorded call.
         recorded = any(r.get("handoff_id") == task["handoff"] or r.get("current") is True
                        for r in show.get("judge_rounds", []))
         result.judge = recorded or self.config.get("judge", True)
         if result.judge and not recorded:
-            bad.append("no judge round recorded for this version")
+            bad("no judge round recorded for this version", "no judge round", 0)
         if not isinstance(show.get("checks"), list):
-            bad.append("fid did not report checks")
+            bad("fid did not report checks", "fid checks missing")
         else:
             for check in show["checks"]:
                 if check.get("required") is True and check.get("satisfied") is not True:
-                    bad.append(f"fid check {check['name']} not satisfied")
+                    bad(f"fid check {check['name']} not satisfied", f"fid {check['name']} missing")
         for warning in show.get("warnings") or []:
             # Warnings are free text, so report their kinds only.
             if warning.get("kind") in {"policy-unavailable", "comparison-unavailable", "checks-not-configured", "test-paths-not-configured"}:
-                bad.append("fid warning: " + warning["kind"])
+                bad("fid warning: " + warning["kind"], warning["kind"])
         return result
 
     def affected_plans(self, files):
@@ -271,10 +318,20 @@ class Project:
             snapshot = json.loads(row["binding"]).get("snapshot") or {}
             documents = (snapshot.get("documents") or {}).get("files") or []
             paths = {d["path"] for d in documents} | {v.get("recipe") for v in snapshot.get("validations", [])}
-            changed = sorted(paths.intersection(files))
+            changed = sorted({posixpath.normpath(p) for p in paths if p}.intersection(files))
             if changed:
                 affected[row["epic"]] = changed
         return affected
+
+    def changed_files(self, pr, assessment):
+        # REST includes both names of renames.
+        pages = read_json("gh", "api", "--paginate", "--slurp",
+                          f"repos/{self.repo}/pulls/{pr['number']}/files?per_page=100", cwd=self.root)
+        files = [file for page in pages for file in page]
+        if len(files) >= 3000:
+            assessment.block("too many changed files to check plan approvals")
+        paths = {f[key] for f in files for key in ("filename", "previous_filename") if f.get(key)}
+        return files, paths, self.affected_plans(paths)
 
     def runs(self, commit=None):
         args = ["run", "list", "--branch", self.default, "--limit", "1000",
@@ -284,7 +341,7 @@ class Project:
         runs = self.gh(*args)
         if len(runs) >= 1000:
             raise ReadError("too many CI runs to read them all")
-        return runs
+        return [run for run in runs if commit is None or run["headSha"] == commit]
 
     def loops(self):
         """Find only this repository's registered worktrees and loop drivers."""
@@ -364,6 +421,9 @@ def last_log(loop):
                     line = " ".join(line.split()[:2])
                 else:
                     continue
+            # Work-start lines include a session output directory that takes
+            # up most of a screen. The task and kind are the useful part.
+            line = re.sub(r" \(/[^\n]*\)$", "", line)
             age = max(0, int((time.time() - path.stat().st_mtime) / 60))
             return line[:420], f"{age} min"
     except OSError:
@@ -391,9 +451,9 @@ def state(project, include_watch=True):
         sections.append([f"default branch: {error}"])
     loops = project.loops()
     lines = []
-    for tree, loop in sorted(loops.items()):
+    for _, loop in sorted(loops.items()):
         line, age = last_log(loop) if "log" in loop else ("waiting in fid-loop.sh", "?")
-        lines.append(f"  {Path(tree).name} {loop['epic']} (log {age}): {line}")
+        lines.append(f"  {line} ({age}, {loop['epic']})")
     sections.append([f"Loops ({len(lines)})", *lines])
     lines = []
     try:
@@ -403,7 +463,8 @@ def state(project, include_watch=True):
                 if task.get("task") in project.ignore:
                     continue
                 result = project.assess(pr, task)
-                standing = "READY for the person" if not result.problems else "not ready: " + ", ".join(result.problems)
+                reasons = [short for _, short in sorted(result.short, key=lambda item: item[0])]
+                standing = "READY for the person" if not reasons else "not ready: " + ", ".join(reasons)
                 lines.append(f"  #{pr['number']} {task.get('task', '')} {standing}")
             except ReadError as error:
                 lines.append(f"  #{pr['number']} not ready: {error}")
@@ -422,15 +483,16 @@ def state(project, include_watch=True):
     except ReadError as error:
         sections.append([f"Needs the person: {error}"])
     try:
+        ignored = "".join(f" AND subject_id!={sql_text(task)}" for task in project.ignore)
         decisions = project.query("SELECT kind, subject_id AS subject, decided_at AS at, id FROM person_decisions "
-                                  "WHERE actor LIKE 'human:%' ORDER BY rowid DESC LIMIT 4")
+                                  "WHERE actor LIKE 'human:%'" + ignored + " ORDER BY rowid DESC LIMIT 4")
         sections.append(["Last decisions", *(f"  {d['kind']} {d['subject']} {d['at'][:16]}Z {d['id']}" for d in decisions)])
     except ReadError as error:
         sections.append([f"Last decisions: {error}"])
     if include_watch:
         try:
             watch = load_json(project.directory / "watch.json", {})
-            last_report = watch.get("events") or watch.get("last_report") or []
+            last_report = visible_events(project, watch.get("events") or watch.get("last_report") or [])
             if last_report:
                 sections.append(["Last watch report", *("  " + event for event in last_report)])
         except ReadError as error:
@@ -458,23 +520,16 @@ def state(project, include_watch=True):
             print(line)
 
 
-# This code runs only in the line the person chooses to paste, after approval.
-# A successful fid show is required even in projects without a judge.
+# This code runs only in the person's line, after the shared readiness check.
 MERGE_GATE = '''import json, sys
 try:
-    task, handoff, head, pr, judge, blockers = sys.argv[1:]
+    handoff, judge = sys.argv[1:]
     reply = json.load(sys.stdin)
     if reply.get("ok") is False:
         sys.exit("Not merged: fid show failed.")
     r = reply["result"]
-    h = r["handoff"]
-    if (r["issue"]["id"], h["id"], h["head"], h["pr"]) != (task, handoff, head, pr):
+    if r["handoff"]["id"] != handoff:
         sys.exit("Not merged: the hand-off moved; ask for a fresh report.")
-    readiness = r["merge_readiness"]
-    if readiness["head"] != head or any(key in readiness["missing"] for key in json.loads(blockers)):
-        sys.exit("Not merged: fid's readiness changed; ask for a fresh report.")
-    if any(c.get("required") is True and c.get("satisfied") is not True for c in r["checks"]):
-        sys.exit("Not merged: a required fid check is missing.")
     rounds = [x for x in r.get("judge_rounds", []) if x.get("handoff_id") == handoff or x.get("current") is True]
     if judge == "yes" or rounds:
         if not rounds or rounds[-1].get("sealed") is True:
@@ -499,21 +554,18 @@ def command(project, pr, assessment, affected, reason, epic_reason):
     quote = shlex.quote
     approve = shlex.join(["fid", "approve", task, "--actor", actor, "--reason", reason])
     receipt = quote(f"✓ Approved {re.escape(task)} · decision PDN-[0-9a-f]{{6}}")
-    gate = shlex.join(["python3", "-I", "-c", "exec(" + repr(MERGE_GATE) + ")", task, handoff, pr["headRefOid"], pr["url"],
-                       "yes" if assessment.judge else "no", json.dumps(list(READINESS_BLOCKERS))])
+    check = shlex.join(["python3", "-I", str(Path(__file__).resolve()), "check", str(pr["number"]), task, handoff,
+                        pr["headRefOid"], project.repo, project.default, assessment.tree, json.dumps(affected, sort_keys=True)])
+    gate = shlex.join(["python3", "-I", "-c", "exec(" + repr(MERGE_GATE) + ")", handoff,
+                       "yes" if assessment.judge else "no"])
     merge = shlex.join(["gh", "pr", "merge", str(pr["number"]), "--repo", project.repo, "--merge",
                         "--match-head-commit", pr["headRefOid"]])
-    current_pr = shlex.join(["gh", "pr", "view", str(pr["number"]), "--repo", project.repo,
-                             "--json", "state,headRefOid,baseRefName,isDraft", "--jq",
-                             r'"\(.state) \(.headRefOid) \(.baseRefName) \(.isDraft)"'])
-    expected = quote(f"OPEN {pr['headRefOid']} {project.default} false")
-    default_ref = quote("refs/remotes/origin/" + project.default)
-    branch_gate = (f'current=$(git symbolic-ref refs/remotes/origin/HEAD) && [ "$current" = {default_ref} ] && '
-                   f'current=$({current_pr}) && [ "$current" = {expected} ]')
     line = (f"(cd {quote(assessment.tree)} && approval=$({approve}) && "
+            f"[ \"$(printf '%s\\n' \"$approval\" | wc -l)\" -eq 1 ] && "
             f"printf '%s\\n' \"$approval\" | grep -Ex {receipt} && "
+            f"{check} && "
             f"shown=$(fid show {quote(task)} --json) && printf '%s\\n' \"$shown\" | {gate} && "
-            f"{{ {branch_gate} || {{ echo 'Not merged: the PR or default branch changed.' >&2; exit 1; }}; }} && {merge}")
+            f"{merge}")
     if affected:
         merged = shlex.join(["gh", "pr", "view", str(pr["number"]), "--repo", project.repo,
                              "--json", "state", "--jq", ".state"])
@@ -540,15 +592,7 @@ def ready(project, args):
             if row["handoff_id"] == task["handoff"]:
                 for finding in row["findings"]:
                     print(f"    {finding['severity']}: {finding.get('summary', '')[:300]}")
-        # REST includes both names of renames, which can lapse a plan even
-        # when its original document name is absent from the PR's file list.
-        pages = read_json("gh", "api", "--paginate", "--slurp",
-                          f"repos/{project.repo}/pulls/{pr['number']}/files?per_page=100", cwd=project.root)
-        files = [file for page in pages for file in page]
-        if len(files) >= 3000:
-            assessment.problems.append("too many changed files to check plan approvals")
-        paths = {f[key] for f in files for key in ("filename", "previous_filename") if f.get(key)}
-        affected = project.affected_plans(paths)
+        files, paths, affected = project.changed_files(pr, assessment)
         major_paths = set()
         for row in rounds:
             for finding in row["findings"]:
@@ -591,6 +635,31 @@ def ready(project, args):
     return 0
 
 
+def check_saved_line(project, args):
+    """Recheck the report's bindings and readiness after the person approves."""
+    if (project.repo, project.default) != (args.repo, args.base):
+        raise ReadError("the repository or default branch changed")
+    pr = project.gh("pr", "view", str(args.pr), "--json", PR_FIELDS)
+    task = project.task(pr["url"])
+    if (pr["number"], pr["headRefOid"], task.get("task"), task.get("handoff")) != (
+            args.pr, args.head, args.task, args.handoff):
+        raise ReadError("the PR or hand-off moved; ask for a fresh report")
+    assessment = project.assess(pr, task, tree=args.tree)
+    if not assessment.problems:
+        _, _, affected = project.changed_files(pr, assessment)
+        if affected != json.loads(args.plans):
+            assessment.block("affected plan approvals changed")
+    if assessment.problems:
+        raise ReadError("not ready: " + "; ".join(assessment.problems))
+    print("Readiness rechecked")
+    return 0
+
+
+def visible_events(project, events):
+    return [event for event in events if not any(
+        re.search(r"(?<![\w-])" + re.escape(task) + r"(?![\w-])", event) for task in project.ignore)]
+
+
 class Watch:
     """Persist observations and undelivered events before reporting them."""
     def __init__(self, project):
@@ -598,6 +667,10 @@ class Watch:
         self.path = project.directory / "watch.json"
         self.data = load_json(self.path, {"cursor": None, "holds": None, "busy": {},
                                          "approved": {}, "allowed": {}, "events": [], "low": {}})
+        for kind in ("approved", "allowed"):
+            for task in project.ignore:
+                self.data[kind].pop(task, None)
+        self.data["events"] = visible_events(project, self.data["events"])
         self.failures = 0
         self.errors = []
         self.poll = float(os.environ.get("ORCH_POLL", "15"))
@@ -652,12 +725,13 @@ class Watch:
             # approvals for tasks still in review. Later starts use the saved
             # rowid (the projection's ordering, including same-second writes).
             cursor = project.query("SELECT coalesce(max(rowid),0) AS seq FROM person_decisions")[0]["seq"]
-            rows = project.query(prefix + "WHERE p.kind='approve' AND i.status='in_review' "
+            rows = project.query(prefix + f"WHERE p.rowid<={int(cursor)} AND p.kind='approve' AND i.status='in_review' "
                                  "AND p.rowid=(SELECT max(x.rowid) FROM person_decisions x "
-                                 "WHERE x.kind='approve' AND x.subject_id=p.subject_id) ORDER BY p.rowid")
+                                 f"WHERE x.rowid<={int(cursor)} AND x.kind='approve' AND x.subject_id=p.subject_id) ORDER BY p.rowid")
         else:
             cursor = self.data["cursor"]
-            rows = project.query(prefix + f"WHERE p.rowid>{int(cursor)} ORDER BY p.rowid")
+            rows = []
+        rows += project.query(prefix + f"WHERE p.rowid>{int(cursor)} ORDER BY p.rowid")
         for row in rows:
             cursor = max(cursor, row["seq"])
             subject = row["subject"]
@@ -666,7 +740,7 @@ class Watch:
             if row["kind"] == "approve":
                 self.data["approved"][subject] = {"id": row["id"], "handoff": row["handoff"], "since": now}
             elif row["kind"] == "rework-allowance":
-                self.data["allowed"][subject] = {"epic": row["epic"], "since": now}
+                self.data["allowed"][subject] = {"since": now}
             else:
                 self.event(f"decision {row['kind']} on {subject} ({row['id']})")
         self.data["cursor"] = cursor
@@ -681,10 +755,16 @@ class Watch:
                 if hold["task"] not in project.ignore:
                     self.event(f"person placed a merge hold on {hold['task']} ({hold['id']})")
 
-    def observe_decisions(self, running, now):
+    def observe_decisions(self, now):
         self.decisions(now)
         for task, allowance in list(self.data["allowed"].items()):
-            if any(loop.get("epic") == allowance["epic"] and "pid" in loop for loop in running.values()):
+            # A linked builder hold records this task being picked up, even
+            # if its rework finished between two readings.
+            resumed = self.project.query("SELECT h.id FROM holds h JOIN holds previous ON previous.id=h.replaces_hold_id "
+                                         f"WHERE h.task_id={sql_text(task)} AND previous.rework_at IS NOT NULL "
+                                         "AND h.since >= (SELECT max(decided_at) FROM person_decisions "
+                                         f"WHERE kind='rework-allowance' AND subject_id={sql_text(task)}) LIMIT 1")
+            if resumed:
                 del self.data["allowed"][task]
             elif now - allowance["since"] >= self.allowance_wait:
                 self.event(f"rework allowed on {task}, and no loop has picked it up")
@@ -711,7 +791,10 @@ class Watch:
                     return
                 conclusions = ", ".join(sorted({run["conclusion"] for run in runs}))
                 self.event(f"#{pr['number']} ({task}) approved and merged as {commit[:8]}; {project.default} CI: {conclusions}")
-            elif pr["state"] == "OPEN" and now - approval["since"] < self.approval_wait:
+            elif pr["state"] == "OPEN":
+                if not approval.get("warned") and now - approval["since"] >= self.approval_wait:
+                    self.event(f"{task} approved ({approval['id']}) but its PR is open, not merged")
+                    approval["warned"] = True
                 return
             else:
                 self.event(f"{task} approved ({approval['id']}) but its PR is {pr['state'].lower()}, not merged")
@@ -721,7 +804,7 @@ class Watch:
         now = time.time()
         running = self.project.loops()
         errors = []
-        for observe, arguments in ((self.observe_decisions, (running, now)), (self.observe_loops, (running,))):
+        for observe, arguments in ((self.observe_decisions, (now,)), (self.observe_loops, (running,))):
             try:
                 observe(*arguments)
             except ReadError as error:
@@ -779,6 +862,10 @@ def main():
     report.add_argument("--reason")
     report.add_argument("--epic-reason")
     report.add_argument("--no-body", action="store_true")
+    check = commands.add_parser("check", help="read-only recheck for a saved merge line")
+    check.add_argument("pr", type=int)
+    for name in ("task", "handoff", "head", "repo", "base", "tree", "plans"):
+        check.add_argument(name)
     watcher = commands.add_parser("watch", help="wait for an event needing the orchestrator")
     watcher.add_argument("hours", type=float, nargs="?", default=14)
     args = parser.parse_args()
@@ -794,6 +881,8 @@ def main():
             state(project)
         elif args.command == "ready":
             return ready(project, args)
+        elif args.command == "check":
+            return check_saved_line(project, args)
         else:
             if not math.isfinite(args.hours) or args.hours <= 0:
                 parser.error("watch hours must be positive and finite")
