@@ -16,6 +16,8 @@
 | fid: `docs/specs/LOOP_CONTRACT.md` and `internal/next/review.go` | `c694092b5f0d01fc8c7eebe1c2e1221065d3e730` | MIT; fid's root `LICENSE` | Fix round 2: the contract declares `hold.id`, not `hold.model`; check a reported model but preserve ID-only replies. A live judge claim also retains its original model; seeded that case in the process tests. Copied no Go code. |
 | fid: `cmd/fid/review_input.go` and `internal/reviewrecord/record.go`; jig: `docs/briefs/kauri-fixes.md` | fid `c694092b5f0d01fc8c7eebe1c2e1221065d3e730`; jig `eed61de1c8c48f850e3dd8df839f936535a8f621` | MIT; each project's root `LICENSE` | Fix round 3: fid accepts an omitted reviewer model; Mark's rule keeps report wording from blocking the loop. Set the known actor and model before recording and log replacements. Read fid's judge input requirements to correct the fixture and test preservation of its verdict and reasons. Copied no Go code. |
 | fid: `internal/cli/input_validate.go`; Astra's reconciled round-4 findings on `58ff2f0` | fid `c694092b5f0d01fc8c7eebe1c2e1221065d3e730` | MIT; fid's root `LICENSE` | Fix round 4: preserve fid's refusal of duplicate keys at any depth before normalising review JSON. Use compact UTF-8 for its 1,048,576-byte input limit. Keep the original agent output and pass a separate input file to fid. Process regressions cover duplicates, the byte boundary and retained files after refusal. Copied no Go code. |
+| fid: `loops/loop.py`, `loops/selftest.py` (FID-fae134, fid #352) | `a13101cc01ef43d6abf890755e63d28b064c225b` | MIT; fid's root `LICENSE` at this commit | v0.1.3: copy the work reply and omit its queue from agent sessions. Copy the four-role context and prompt regression, including full comparison of the remaining work fields. |
+| fid: `loops/prompts/builder.md`, `loops/selftest.py` (FID-f4c48f, fid #350) | `733d87e7c5d16f2509ce24a8ccfca12cda8f48a0` | MIT; fid's root `LICENSE` at this commit | v0.1.3: copy the long-wait instructions for builders and the assertions for all four sentences. |
 
 fid's source checkout is `/home/mark/projects/fid`. The original copied
 source paths were clean when read on 2026-12-14. Its loop's last changing commit was
@@ -148,6 +150,12 @@ tests cover both streams, individual fallbacks, usage attribution, ID-only
 claims, held reviews and judges, missing and different output attribution, invalid
 settings and changed claims. The README documents the
 settings and an Astra/Sol example.
+
+v0.1.3 copies fid's queue removal and its context and prompt regression,
+keeping jig's existing `agent` signature. The long-wait
+paragraph is verbatim, placed after jig's required-check guidance, with the
+same sentence assertions in `test_builder_check_guidance`. The two changes
+have the same behaviour as in fid.
 
 ## Use
 

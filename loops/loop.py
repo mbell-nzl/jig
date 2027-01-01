@@ -318,6 +318,9 @@ def agent_settings(role):
     return command, usage_format
 
 def agent(cwd, role, actor, model, work, output):
+    # Agent sessions need their selected work, without the project's queue.
+    work = work.copy()
+    work.pop("queue", None)
     settings_role = "separate_reviewer" if role == "reviewer" and work["review"]["stream"] == "separate" else role
     command, usage_format = agent_settings(settings_role)
     hold, session = work["hold"]["id"], output.name
