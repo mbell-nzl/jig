@@ -16,6 +16,10 @@ the interruption.
 Never weaken a check to pass. Never merge, push, create a PR, hand
 off, record a review or complete the task: the loop owns those steps.
 
+When a command such as `fid check` is still running, wait for up to 5 minutes
+in a single call. The wait ends as soon as the command does. Repeat only if
+the command is still running when the wait ends. Avoid frequent short checks.
+
 For rework (also resume with open findings), write a JSON list to LOOP_ANSWERS,
 one entry per open finding you addressed: {"finding_id":"...","answer":"..."}
 explaining what changed with the commit, or why not; for a minor or nit left

@@ -517,6 +517,25 @@ class Selftest(unittest.TestCase):
                     work = json.loads(json.dumps(reply))
                     work["review"]["stream"] = stream
                     work["kind"] = "judge" if role == "judge" else "rework" if role == "builder" else "review"
+                    work.update({"worktree": str(root),
+                                 "epic": {"id": "FID-epic", "title": "Selected epic", "summary": "Epic summary",
+                                          "progress": {"done": 1, "total": 2}},
+                                 "answer": {"question_id": "QST-123abc", "question": "Which option?",
+                                            "text": "Use the first option", "decision_id": "PDN-123abc",
+                                            "actor": "human:mark"},
+                                 "waiting": None,
+                                 "rework_allowance": {"decision_id": "PDN-456def", "rounds": 1,
+                                                      "reason": "Address the findings", "actor": "human:mark",
+                                                      "at": "2026-12-31T00:00:00Z"}})
+                    if role == "builder":
+                        work["rework"] = {"cause": "default-conflict", "default_ref": "origin/main",
+                                          "default_commit": "base", "handoff_id": "HOF-123abc",
+                                          "head": "head", "conflicting_paths": ["file.py"]}
+                        work["ci_failure"] = {"handoff_id": "HOF-123abc", "head": "head", "check": "quality",
+                                              "run_id": 123, "attempt": 1, "url": "https://example.test/run/123"}
+                    expected_work = json.loads(json.dumps(work))
+                    work["queue"] = [{"id": "FID-other", "summary": "Unrelated task queue sentinel",
+                                      "reason": "held-elsewhere"}]
                     output = root / (role + "-" + stream)
                     output.mkdir()
                     env = {"LOOP_" + role.upper() + "_COMMAND": shlex.join([sys.executable, str(child)]),
@@ -530,8 +549,11 @@ class Selftest(unittest.TestCase):
                     self.assertEqual(prompt, (output / "report.md").read_text())
                     self.assertIn(json.dumps(saved), prompt)
                     self.assertEqual(json.dumps(work), original_work, "context must not mutate the next reply")
+                    self.assertNotIn("queue", saved["work"])
+                    self.assertNotIn("Unrelated task queue sentinel", prompt)
                     expected = [findings[2], findings[3]] if stream == "separate" else findings
-                    self.assertEqual(saved["work"]["review"]["findings"], expected)
+                    expected_work["review"]["findings"] = expected
+                    self.assertEqual(saved["work"], expected_work)
                     for finding in findings:
                         for value in (finding["summary"], finding["evidence"], finding["fix"], finding["responses"][0]["text"]):
                             if finding in expected:
@@ -543,7 +565,6 @@ class Selftest(unittest.TestCase):
                         self.assertNotIn("primary round sentinel", prompt)
                     else:
                         self.assertEqual(saved["reviews"], reviews)
-                        self.assertEqual(saved["work"], work)
                     if role == "judge":
                         self.assertEqual(saved["receipts"], shown)
                         self.assertEqual(saved["pr"], JUDGE_PR)
@@ -666,6 +687,9 @@ class Selftest(unittest.TestCase):
                             '"$LOOP_FID" --json check --hold "$LOOP_HOLD" --actor "$LOOP_ACTOR"',
                             '--idempotency-key "$LOOP_SESSION-check-<n>"', 'attempts from 1',
                             'fix, commit and run it again', "each check's name, outcome and last output line",
+                            'When a command such as `fid check` is still running, wait for up to 5 minutes in a single call',
+                            'The wait ends as soon as the command does',
+                            'Repeat only if the command is still running when the wait ends', 'Avoid frequent short checks',
                             'outside the task', 'exit nonzero', 'live ledger', 'own hold', 'waiting park'):
             with self.subTest(instruction=instruction):
                 self.assertIn(instruction, prompt)
